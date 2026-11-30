@@ -1,0 +1,1 @@
+Clarify that output from pytest-xdist workers is not reliably forwarded to the terminal when capture is disabled.
