@@ -50,8 +50,10 @@ priority over the ``PYTHON_CPU_COUNT`` environment variable.
 
 Parallelization can be configured further with these options:
 
-* ``--maxprocesses=maxprocesses``: limit the maximum number of workers to
-  process the tests.
+* ``--maxprocesses=MAXPROCESSES``: cap the initial worker count selected by
+  ``-n`` (whether the count is a number, ``auto``, or ``logical``). For example,
+  ``pytest -n 8 --maxprocesses=4`` starts four workers. Workers configured
+  directly with ``--tx`` instead of ``-n`` are unaffected.
 
 * ``--max-worker-restart``: maximum number of workers that can be restarted
   when crashed (set to zero to disable this feature).
