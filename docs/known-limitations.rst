@@ -57,9 +57,9 @@ Some solutions:
 Output (stdout and stderr) from workers
 ---------------------------------------
 
-The ``-s``/``--capture=no`` option is meant to disable pytest capture, so users can then see stdout and stderr output in the terminal from tests and application code in real time.
+The ``-s``/``--capture=no`` option disables pytest's capture, but output from worker processes is not forwarded reliably. For example, worker stderr may appear while worker stdout does not. The exact behavior can depend on the pytest and execnet versions in use.
 
-However, this option does not work with ``pytest-xdist`` because `execnet <https://github.com/pytest-dev/execnet>`__ the underlying library used for communication between master and workers, does not support transferring stdout/stderr from workers.
+For reliable live output, run the tests without distributing them.
 
 Currently, there are no plans to support this in ``pytest-xdist``.
 
