@@ -241,7 +241,11 @@ class DSession:
         be serialized, so we go with a poor man's solution of raising an exception
         here ourselves using the formatted message.
         """
-        self._active_nodes.remove(node)
+        # The node may already have been discarded by a concurrent crash
+        # handler (e.g. an OOM-killed worker that fired both
+        # worker_internal_error and worker_errordown); use discard so the
+        # remaining handler can still replace the crashed worker (#1155).
+        self._active_nodes.discard(node)
         try:
             assert False, formatted_error
         except AssertionError:
@@ -278,7 +282,7 @@ class DSession:
             self.report_line("\nreplacing crashed worker %s" % node.gateway.id)
             self.shuttingdown = False
             self._clone_node(node)
-        self._active_nodes.remove(node)
+        self._active_nodes.discard(node)
 
     @pytest.hookimpl
     def pytest_terminal_summary(self, terminalreporter: Any) -> None:

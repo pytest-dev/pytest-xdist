@@ -1,0 +1,3 @@
+Fix an ``IndexError``/``KeyError`` crash when an OOM-killed worker fires both
+``worker_internal_error`` and ``worker_errordown``: the second handler now uses
+``discard`` so the crashed worker is still replaced instead of aborting the run.
