@@ -256,10 +256,9 @@ class DSession:
         try:
             crashitem = self.sched.remove_node(node)
         except KeyError:
-            pass
-        else:
-            if crashitem:
-                self.handle_crashitem(crashitem, node)
+            crashitem = None
+        if crashitem:
+            self.handle_crashitem(crashitem, node)
 
         self._failed_nodes_count += 1
         maximum_reached = (
@@ -273,6 +272,9 @@ class DSession:
                 msg = f"maximum crashed workers reached: {self._max_worker_restart}"
             self._summary_report = msg
             self.report_line("\n" + msg)
+            if not crashitem and not self.shouldstop:
+                # There is no failed test report to carry the crash into the exit status.
+                self.shouldstop = msg
             self.triggershutdown()
         else:
             self.report_line("\nreplacing crashed worker %s" % node.gateway.id)
