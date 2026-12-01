@@ -192,7 +192,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="maxprocesses",
         action="store",
         type=int,
-        help="Cap the initial worker count selected by --numprocesses",
+        help="Cap the worker count selected by --numprocesses",
     )
     group.addoption(
         "--max-worker-restart",
