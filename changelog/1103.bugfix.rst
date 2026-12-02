@@ -1,1 +1,2 @@
-Respect process CPU affinity when automatically selecting workers via psutil,\nwhile retaining physical and logical CPU-count preferences and overrides.\n
+Respect process CPU affinity when automatically selecting workers via psutil,
+while retaining physical and logical CPU-count preferences and overrides.
