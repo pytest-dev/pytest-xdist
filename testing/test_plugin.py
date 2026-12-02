@@ -229,6 +229,32 @@ def test_auto_detect_cpus_unavailable_affinity(
     assert config.getoption("numprocesses") == 16
 
 
+
+def test_auto_detect_cpus_process_unavailable(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from xdist.plugin import pytest_cmdline_main as check_options
+
+    psutil = pytest.importorskip("psutil")
+    monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delitem(getattr(sys, "_xoptions", {}), "cpu_count", raising=False)
+    monkeypatch.delenv("PYTHON_CPU_COUNT", raising=False)
+    monkeypatch.delattr(os, "process_cpu_count", raising=False)
+    monkeypatch.setattr(psutil, "cpu_count", lambda logical=True: 16 if logical else 8)
+
+    def unavailable_process() -> None:
+        raise psutil.AccessDenied(pid=123)
+
+    monkeypatch.setattr(psutil, "Process", unavailable_process)
+    config = pytester.parseconfigure("-nauto")
+    check_options(config)
+    assert config.getoption("numprocesses") == 8
+
+    config = pytester.parseconfigure("-nlogical")
+    check_options(config)
+    assert config.getoption("numprocesses") == 16
+
+
 def test_auto_detect_cpus_empty_affinity(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
