@@ -229,7 +229,6 @@ def test_auto_detect_cpus_psutil_unavailable_affinity(
     assert config.getoption("numprocesses") == 16
 
 
-
 def test_auto_detect_cpus_psutil_process_unavailable(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,7 +291,9 @@ def test_auto_detect_cpus_psutil_without_count(
     monkeypatch.delenv("PYTHON_CPU_COUNT", raising=False)
     monkeypatch.delattr(os, "process_cpu_count", raising=False)
     monkeypatch.setattr(psutil, "cpu_count", lambda logical=True: None)
-    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(7)), raising=False)
+    monkeypatch.setattr(
+        os, "sched_getaffinity", lambda _pid: set(range(7)), raising=False
+    )
     config = pytester.parseconfigure("-nauto")
     check_options(config)
     assert config.getoption("numprocesses") == 7
