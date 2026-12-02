@@ -170,7 +170,7 @@ def test_auto_detect_cpus_psutil(
     assert config.getoption("numprocesses") == 84
 
 
-def test_auto_detect_cpus_respects_affinity(
+def test_auto_detect_cpus_psutil_respects_affinity(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
@@ -203,7 +203,7 @@ def test_auto_detect_cpus_respects_affinity(
     assert config.getoption("numprocesses") == 7
 
 
-def test_auto_detect_cpus_unavailable_affinity(
+def test_auto_detect_cpus_psutil_unavailable_affinity(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
@@ -230,7 +230,7 @@ def test_auto_detect_cpus_unavailable_affinity(
 
 
 
-def test_auto_detect_cpus_process_unavailable(
+def test_auto_detect_cpus_psutil_process_unavailable(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
@@ -255,7 +255,7 @@ def test_auto_detect_cpus_process_unavailable(
     assert config.getoption("numprocesses") == 16
 
 
-def test_auto_detect_cpus_empty_affinity(
+def test_auto_detect_cpus_psutil_empty_affinity(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
@@ -281,7 +281,7 @@ def test_auto_detect_cpus_empty_affinity(
     assert config.getoption("numprocesses") == 16
 
 
-def test_auto_detect_cpus_without_psutil_count(
+def test_auto_detect_cpus_psutil_without_count(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
