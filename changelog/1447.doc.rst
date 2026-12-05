@@ -1,0 +1,1 @@
+Fix the remote worker guide heading so the Sphinx documentation build passes with warnings treated as errors.
