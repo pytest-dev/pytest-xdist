@@ -1868,7 +1868,9 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
 
 
 @pytest.mark.parametrize("scheduler", ["load", "worksteal"])
-def test_replacement_worker_with_shorter_collection(pytester, scheduler):
+def test_replacement_worker_with_shorter_collection(
+    pytester: pytest.Pytester, scheduler: str
+) -> None:
     pytester.makeconftest(
         """
         def pytest_collection_modifyitems(config, items):

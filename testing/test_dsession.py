@@ -127,7 +127,10 @@ class TestEachScheduling:
 
 
 @pytest.mark.parametrize("scheduler_class", [LoadScheduling, WorkStealingScheduling])
-def test_replacement_worker_waits_for_collection(pytester, scheduler_class):
+def test_replacement_worker_waits_for_collection(
+    pytester: pytest.Pytester,
+    scheduler_class: type[LoadScheduling | WorkStealingScheduling],
+) -> None:
     scheduler = scheduler_class(pytester.parseconfig("--tx=popen"))
     original = MockNode()
     scheduler.add_node(original)
