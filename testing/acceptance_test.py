@@ -1865,3 +1865,36 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest()
     assert result.ret == 0
+
+
+@pytest.mark.parametrize("scheduler", ["load", "worksteal"])
+def test_replacement_worker_with_shorter_collection(
+    pytester: pytest.Pytester, scheduler: str
+) -> None:
+    pytester.makeconftest(
+        """
+        def pytest_collection_modifyitems(config, items):
+            if config.workerinput["workerid"] != "gw0":
+                del items[1:]
+        """
+    )
+    pytester.makepyfile(
+        """
+        import os
+
+        def test_0_crash():
+            os._exit(1)
+
+        def test_1_pending():
+            pass
+
+        def test_2_pending():
+            pass
+        """
+    )
+
+    result = pytester.runpytest_subprocess(
+        "-n1", f"--dist={scheduler}", "--max-worker-restart=1", timeout=15
+    )
+    assert "Different tests were collected" in result.stdout.str()
+    assert "INTERNALERROR" not in result.stdout.str()
