@@ -314,6 +314,27 @@ class TestDistribution:
             "PYTHONPATH", str(pytester.path / "myplugin/src"), prepend=os.pathsep
         )
 
+        pytester.makeconftest(
+            """
+            import os
+
+            def pytest_xdist_newgateway(gateway):
+                gateway.remote_exec(
+                    "import importlib.machinery; import os;"
+                    "os.utime(os.getcwd(), (1700000000, 1700000000));"
+                    "assert importlib.machinery.PathFinder.find_spec("
+                    "'example_pkg', [os.getcwd()]) is None"
+                ).waitclose()
+
+            def pytest_xdist_rsyncfinish(source, gateways):
+                if os.path.basename(source) == "example_pkg":
+                    for gateway in gateways:
+                        gateway.remote_exec(
+                            "import os; os.utime(os.getcwd(), (1700000000, 1700000000))"
+                        ).waitclose()
+            """
+        )
+
         source = pytester.mkdir("source")
         dest = pytester.mkdir("dest")
         subdir = source / "example_pkg"
