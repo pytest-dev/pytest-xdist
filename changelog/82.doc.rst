@@ -1,0 +1,2 @@
+Clarify worker ``stdout`` and ``stderr`` behavior under default capture and ``-s``/``--capture=no`` in :doc:`known-limitations`.
+
