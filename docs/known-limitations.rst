@@ -59,14 +59,14 @@ Output (stdout and stderr) from workers
 
 With default capture enabled, ``pytest-xdist`` still captures both ``stdout`` and ``stderr`` from workers and includes them in failure reports.
 
-However, the ``-s``/``--capture=no`` option—which normally disables capture so ``stdout`` and ``stderr`` appear in the terminal in real time—does not work for worker ``stdout`` because `execnet <https://github.com/pytest-dev/execnet>`__, the underlying library used for communication between master and workers, uses ``stdin`` and ``stdout`` pipes for its protocol (and remote workers do not transfer uncaptured streams). On local workers (for example, ``-n auto``), ``sys.stderr`` is still printed in real time when ``-s``/``--capture=no`` is used.
+With ``-s``/``--capture=no``, worker ``stdout`` is discarded: `execnet <https://github.com/pytest-dev/execnet>`__ uses the worker's ``stdin`` and ``stdout`` for its protocol. Worker ``stderr`` is not redirected; it goes straight to the terminal, unbuffered by pytest and interleaved between workers.
 
 Currently, there are no plans to support live ``stdout`` forwarding in ``pytest-xdist``.
 
 Workarounds
 ~~~~~~~~~~~
 
-If you need real-time output while debugging, run the tests without distribution (``pytest -s``), or write diagnostic output to ``sys.stderr`` (or a log file) when running local workers with ``-s``.
+If you need real-time output while debugging, run the tests without distribution (``pytest -s``), or write diagnostic output to ``sys.stderr`` (or a log file) when running with ``-s``.
 
 Debugging
 ~~~~~~~~~
