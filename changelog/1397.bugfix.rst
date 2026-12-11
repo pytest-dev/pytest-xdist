@@ -1,0 +1,1 @@
+Allow role helpers to accept ``pytest.Config`` and report ``False`` when xdist is disabled.
