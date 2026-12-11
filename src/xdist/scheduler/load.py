@@ -7,6 +7,7 @@ import pytest
 
 from xdist.remote import Producer
 from xdist.report import report_collection_diff
+from xdist.scheduler.protocol import CollectionMismatch
 from xdist.workermanage import parse_tx_spec_config
 from xdist.workermanage import WorkerController
 
@@ -136,18 +137,13 @@ class LoadScheduling:
         Called by the ``DSession.worker_collectionfinish`` hook.
         """
         assert node in self.node2pending
-        if self.collection_is_completed:
-            # A new node has been added later, perhaps an original one died.
-            # .schedule() should have
-            # been called by now
-            assert self.collection
-            if collection != self.collection:
-                other_node = next(iter(self.node2collection.keys()))
-                msg = report_collection_diff(
-                    self.collection, collection, other_node.gateway.id, node.gateway.id
-                )
-                self.log(msg)
-                return
+        if self.collection is not None and collection != self.collection:
+            original = next(iter(self.node2collection))
+            msg = report_collection_diff(
+                self.collection, collection, original.gateway.id, node.gateway.id
+            )
+            if msg is not None:
+                raise CollectionMismatch(msg)
         self.node2collection[node] = list(collection)
 
     def mark_test_complete(
@@ -187,7 +183,7 @@ class LoadScheduling:
         ``duration`` of the last test is optionally used as a
         heuristic to influence how many tests the node is assigned.
         """
-        if node.shutting_down:
+        if node.shutting_down or node not in self.node2collection:
             return
 
         if self.pending:

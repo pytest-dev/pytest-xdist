@@ -21,6 +21,7 @@ from xdist.scheduler import LoadScheduling
 from xdist.scheduler import LoadScopeScheduling
 from xdist.scheduler import Scheduling
 from xdist.scheduler import WorkStealingScheduling
+from xdist.scheduler.protocol import CollectionMismatch
 from xdist.workermanage import NodeManager
 from xdist.workermanage import WorkerController
 
@@ -307,7 +308,11 @@ class DSession:
         assert self._session is not None
         self._session.testscollected = len(ids)
         assert self.sched is not None
-        self.sched.add_node_collection(node, ids, group_names)
+        try:
+            self.sched.add_node_collection(node, ids, group_names)
+        except CollectionMismatch as exc:
+            self.shouldstop = str(exc)
+            return
         if self.terminal:
             self.trdist.setstatus(
                 node.gateway.spec, WorkerStatus.CollectionDone, tests_collected=len(ids)

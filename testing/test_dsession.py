@@ -126,6 +126,29 @@ class TestEachScheduling:
         assert not sched.nodes
 
 
+@pytest.mark.parametrize("scheduler_class", [LoadScheduling, WorkStealingScheduling])
+def test_replacement_worker_waits_for_collection(
+    pytester: pytest.Pytester,
+    scheduler_class: type[LoadScheduling | WorkStealingScheduling],
+) -> None:
+    scheduler = scheduler_class(pytester.parseconfig("--tx=popen"))
+    original = MockNode()
+    scheduler.add_node(original)
+    collection = ["tests.py::test_a", "tests.py::test_b", "tests.py::test_c"]
+    scheduler.add_node_collection(original, collection)
+    scheduler.schedule()
+    assert scheduler.remove_node(original) == collection[0]
+
+    replacement = MockNode()
+    scheduler.add_node(replacement)
+    scheduler.schedule()
+    assert replacement.sent == []
+
+    scheduler.add_node_collection(replacement, collection)
+    scheduler.schedule()
+    assert sorted(replacement.sent) == [1, 2]
+
+
 class TestLoadScheduling:
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
