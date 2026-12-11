@@ -218,6 +218,10 @@ Example:
 .. code-block:: python
 
     # content of conftest.py
+    import logging
+    import os
+
+
     def pytest_configure(config):
         worker_id = os.environ.get("PYTEST_XDIST_WORKER")
         if worker_id is not None:
