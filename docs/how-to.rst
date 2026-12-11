@@ -35,7 +35,23 @@ The total number of workers in this session, e.g., ``"4"`` when ``-n 4`` is give
 The information about the worker_id in a test is stored in the ``TestReport`` as
 well, under the ``worker_id`` attribute.
 
-Since version 2.0, the following functions are also available in the ``xdist`` module:
+Since version 2.0, the following functions are also available in the ``xdist``
+module. They accept a ``pytest`` request, session, or config object, so they can
+be used from config-only hooks such as ``pytest_configure``:
+
+
+.. code-block:: python
+
+    from xdist import is_xdist_controller
+
+
+    def pytest_configure(config):
+        if is_xdist_controller(config):
+            config.pluginmanager.register(MyControllerPlugin())
+
+
+Do not check for the ``dsession`` plugin in ``pytest_configure``; xdist registers
+it in a ``trylast`` hook.
 
 
 .. autofunction:: xdist.is_xdist_worker
