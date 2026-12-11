@@ -38,7 +38,7 @@ def _auto_num_workers_x_option_python_cpu_count(config: pytest.Config) -> int | 
     #
     # Python 3.13 validates both the -X cpu_count and the PYTHON_CPU_COUNT
     # values. On other Pythons, we treat invalid values the same way we
-    # treat invalid PYTEST_XDIST_AUTO_NUM_WORKERS values, we ignore them.
+    # treat invalid PYTEST_XDIST_AUTO_NUM_WORKERS values: we ignore them.
     x_option = getattr(sys, "_xoptions", {}).get("cpu_count")
     if x_option is not None:
         # If x_option is "default", then we must ensure the env var is not
