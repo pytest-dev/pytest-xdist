@@ -70,6 +70,24 @@ This also means that debugging using PDB (or any other debugger that wants to us
 
 It is generally likely best to use ``pytest-xdist`` to find failing tests and then debug them without distribution; however, if you need to debug from within a worker process (for example, to address failures that only happen when running tests concurrently), remote debuggers (for example, `python-remote-pdb <https://github.com/ionelmc/python-remote-pdb>`__ or `python-web-pdb <https://github.com/romanvm/python-web-pdb>`__) have been reported to work for this purpose.
 
+Progress output with live logging
+----------------------------------
+
+When live logging is enabled with ``log_cli = true``, pytest raises the default
+verbosity and can print one status line per test instead of dots. This also
+affects distributed runs, even though worker logs are not streamed live to the
+controller.
+
+To use dots for a distributed run without changing your logging configuration,
+set pytest's test-case verbosity for that invocation:
+
+.. code-block:: console
+
+    $ pytest -n auto -o verbosity_test_cases=0
+
+This override also takes precedence over ``-v`` for per-test output. Omit it when
+you want individual test status lines.
+
 Terminal size
 -------------
 
