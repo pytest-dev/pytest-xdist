@@ -1,3 +1,67 @@
+pytest-xdist 3.9.0 (2026-12-08)
+===============================
+
+Features
+--------
+
+- `#1219 <https://github.com/pytest-dev/pytest-xdist/issues/1219>`_: Added ``--ramp`` to stagger when workers begin executing tests, while still
+  allowing workers to start and collect tests normally.
+
+- `#1252 <https://github.com/pytest-dev/pytest-xdist/issues/1252>`_: Python 3.14 is now tested and supported.
+
+- `#1296 <https://github.com/pytest-dev/pytest-xdist/issues/1296>`_: ``-n auto`` and ``-n logical`` now support the ``PYTHON_CPU_COUNT``
+  environment variable and the ``-X cpu_count`` option from Python 3.13 (but
+  on all supported Python versions) to override the auto-detected CPU count.
+  The ``PYTEST_XDIST_AUTO_NUM_WORKERS`` environment variable has precedence
+  over these.
+
+- `#1416 <https://github.com/pytest-dev/pytest-xdist/issues/1416>`_: Added support for Python 3.15.
+
+
+Bug Fixes
+---------
+
+- `#1069 <https://github.com/pytest-dev/pytest-xdist/issues/1069>`_: Respect an explicitly configured ``execmodel`` in ``--tx`` specifications instead
+  of failing with a duplicate-key error. Workers without an explicit execution
+  model continue to use ``main_thread_only``.
+
+- `#109 <https://github.com/pytest-dev/pytest-xdist/issues/109>`_: Preserve worker usage-error messages and exit code 4 instead of reporting an
+  internal error, including when strict marker expressions contain unknown markers.
+  Hook wrappers require pluggy 1.2 or newer.
+
+- `#1323 <https://github.com/pytest-dev/pytest-xdist/issues/1323>`_, `#1327 <https://github.com/pytest-dev/pytest-xdist/issues/1327>`_: Fix hang with `--dist=loadgroup` if a crashed worker is replaced.
+
+- `#1386 <https://github.com/pytest-dev/pytest-xdist/issues/1386>`_: Fix ``--dist=loadgroup`` with pytest main, whose structured node IDs no longer honor writes to ``_nodeid``.
+
+- `#1399 <https://github.com/pytest-dev/pytest-xdist/issues/1399>`_: Fix ``--dist=loadgroup`` failing with an ``INTERNALERROR``, or giving tests the wrong group, when a later ``pytest_collection_modifyitems`` hook (such as one with ``trylast=True``) deselects or reorders tests.
+
+- `#1425 <https://github.com/pytest-dev/pytest-xdist/issues/1425>`_: Fix ``KeyError`` with ``--dist=loadscope``, ``loadfile`` and ``loadgroup`` when a crashed worker's replacement is still collecting.
+  A replacement that collects different tests is now reported as a collection error instead of hanging the session.
+
+- `#958 <https://github.com/pytest-dev/pytest-xdist/issues/958>`_: Honor ``--no-header`` when displaying worker startup, collection status, and scheduling information.
+
+
+Removals
+--------
+
+- `#1410 <https://github.com/pytest-dev/pytest-xdist/issues/1410>`_: Dropped Python 3.9 from supported list.
+
+
+Improved Documentation
+----------------------
+
+- `#1208 <https://github.com/pytest-dev/pytest-xdist/issues/1208>`_: Document that workers run with replaced standard streams and a default terminal size, so tests asserting on width-dependent output may need to monkeypatch the expected width.
+
+- `#1440 <https://github.com/pytest-dev/pytest-xdist/issues/1440>`_: Clarify that ``--maxprocesses`` also caps explicit worker counts set with ``-n``.
+
+
+Trivial Changes
+---------------
+
+- `#1261 <https://github.com/pytest-dev/pytest-xdist/issues/1261>`_: Update a few links in code comments.
+
+- `#1263 <https://github.com/pytest-dev/pytest-xdist/issues/1263>`_: Remove unused `py` imports
+
 pytest-xdist 3.8.0 (2025-06-30)
 ===============================
 
