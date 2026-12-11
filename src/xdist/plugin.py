@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import os
 import sys
+from typing import cast
 from typing import TYPE_CHECKING
 import uuid
 import warnings
@@ -37,7 +38,7 @@ def _auto_num_workers_x_option_python_cpu_count(config: pytest.Config) -> int | 
     #
     # Python 3.13 validates both the -X cpu_count and the PYTHON_CPU_COUNT
     # values. On other Pythons, we treat invalid values the same way we
-    # treat invalid PYTEST_XDIST_AUTO_NUM_WORKERS values: we ignore them.
+    # treat invalid PYTEST_XDIST_AUTO_NUM_WORKERS values; we ignore them.
     x_option = getattr(sys, "_xoptions", {}).get("cpu_count")
     if x_option is not None:
         # If x_option is "default", then we must ensure the env var is not
@@ -56,7 +57,7 @@ def _auto_num_workers_x_option_python_cpu_count(config: pytest.Config) -> int | 
                 return int(env_var)
             except ValueError:
                 warnings.warn(
-                    "PYTHON_CPU_COUNT is not a number: {env_var!r}. Ignoring it."
+                    "PYTHON_CPU_COUNT value is not a number: {env_var!r}. Ignoring it."
                 )
     return None
 
@@ -342,7 +343,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
     parser.addini(
         "rsyncdirs",
-        "list of (relative) paths to be rsynced for remote distributed testing.",
+        "list of (relative) dirs to be rsynced for remote distributed testing.",
         type="paths",
     )
     parser.addini(
@@ -456,30 +457,37 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
 # -------------------------------------------------------------------------
 
 
+def _get_config(
+    request_or_session: pytest.Config | pytest.FixtureRequest | pytest.Session,
+) -> pytest.Config:
+    return cast(
+        pytest.Config, getattr(request_or_session, "config", request_or_session)
+    )
+
+
 def is_xdist_worker(
-    request_or_session: pytest.FixtureRequest | pytest.Session,
+    request_or_session: pytest.Config | pytest.FixtureRequest | pytest.Session,
 ) -> bool:
     """Return `True` if this is an xdist worker, `False` otherwise.
 
-    :param request_or_session: the `pytest` `request` or `session` object
+    :param request_or_session: a `pytest` `request`, `session`, or `config` object
     """
-    return hasattr(request_or_session.config, "workerinput")
+    config = _get_config(request_or_session)
+    return hasattr(config, "workerinput")
 
 
 def is_xdist_controller(
-    request_or_session: pytest.FixtureRequest | pytest.Session,
+    request_or_session: pytest.Config | pytest.FixtureRequest | pytest.Session,
 ) -> bool:
     """Return `True` if this is the xdist controller, `False` otherwise.
 
     Note: this method also returns `False` when distribution has not been
     activated at all.
 
-    :param request_or_session: the `pytest` `request` or `session` object
+    :param request_or_session: a `pytest` `request`, `session`, or `config` object
     """
-    return (
-        not is_xdist_worker(request_or_session)
-        and request_or_session.config.option.dist != "no"
-    )
+    config = _get_config(request_or_session)
+    return not is_xdist_worker(config) and getattr(config.option, "dist", "no") != "no"
 
 
 # ALIAS: TODO, deprecate (#592)
@@ -487,7 +495,7 @@ is_xdist_master = is_xdist_controller
 
 
 def get_xdist_worker_id(
-    request_or_session: pytest.FixtureRequest | pytest.Session,
+    request_or_session: pytest.Config | pytest.FixtureRequest | pytest.Session,
 ) -> str:
     """Return the id of the current worker ('gw0', 'gw1', etc) or 'master'
     if running on the controller node.
@@ -495,10 +503,11 @@ def get_xdist_worker_id(
     If not distributing tests (for example passing `-n0` or not passing `-n` at all)
     also return 'master'.
 
-    :param request_or_session: the `pytest` `request` or `session` object
+    :param request_or_session: a `pytest` `request`, `session`, or `config` object
     """
-    if hasattr(request_or_session.config, "workerinput"):
-        workerid: str = request_or_session.config.workerinput["workerid"]
+    config = _get_config(request_or_session)
+    if hasattr(config, "workerinput"):
+        workerid: str = config.workerinput["workerid"]
         return workerid
     else:
         # TODO: remove "master", ideally for a None
