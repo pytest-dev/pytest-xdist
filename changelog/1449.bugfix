@@ -1,0 +1,1 @@
+Refresh worker import caches after rsync so synced test packages can be imported.
