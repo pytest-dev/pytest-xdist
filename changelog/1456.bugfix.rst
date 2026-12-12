@@ -1,0 +1,1 @@
+Fix ``--dist=loadgroup`` splitting tests in the same ``xdist_group`` when the name contains ``]`` and merging distinct groups that share a suffix after ``@``.
