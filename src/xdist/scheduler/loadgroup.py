@@ -19,6 +19,7 @@ class LoadGroupScheduling(LoadScopeScheduling):
 
     def __init__(self, config: pytest.Config, log: Producer | None = None) -> None:
         super().__init__(config, log)
+        self._group_names: dict[str, str] | None = None
         if log is None:
             self.log = Producer("loadgroupsched")
         else:
@@ -32,10 +33,18 @@ class LoadGroupScheduling(LoadScopeScheduling):
     ) -> None:
         if group_names is not None:
             assert len(collection) == len(group_names)
+            # Include the groups in the collection so LoadScopeScheduling can
+            # detect workers that disagree about group assignments.
             collection = [
                 f"{nodeid}@{group_name}" if group_name is not None else nodeid
-                for nodeid, group_name in zip(collection, group_names, strict=False)
+                for nodeid, group_name in zip(collection, group_names, strict=True)
             ]
+            if self._group_names is None:
+                self._group_names = {
+                    nodeid: group_name
+                    for nodeid, group_name in zip(collection, group_names, strict=True)
+                    if group_name is not None
+                }
         super().add_node_collection(node, collection)
 
     def _split_scope(self, nodeid: str) -> str:
@@ -59,9 +68,8 @@ class LoadGroupScheduling(LoadScopeScheduling):
             example/loadsuite/test/test_gamma.py::test_beta0@gname
             example/loadsuite/test/test_delta.py::Gamma1::test_gamma0@gname
 
-        This function will group tests with the scope determined by splitting the first ``@``
-        from the right. That is, test will be grouped in a single work unit when they have
-        same group name. In the above example, scopes will be::
+        Tests with the same group name form a single work unit. In the above
+        example, scopes will be::
 
             example/loadsuite/test/test_beta.py::test_beta0
             example/loadsuite/test/test_delta.py::Delta1::test_delta0
@@ -69,6 +77,11 @@ class LoadGroupScheduling(LoadScopeScheduling):
             gname
             gname
         """
+        if self._group_names is not None:
+            # Group names can themselves contain '@' or ']'.
+            return self._group_names.get(nodeid, nodeid)
+
+        # Fall back to parsing the suffix for collections without group metadata.
         if nodeid.rfind("@") > nodeid.rfind("]"):
             # check the index of ']' to avoid the case: parametrize mark value has '@'
             return nodeid.split("@")[-1]
