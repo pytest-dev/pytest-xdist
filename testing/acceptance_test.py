@@ -1528,6 +1528,35 @@ class TestFileScope:
 
 
 class TestGroupScope:
+    @pytest.mark.parametrize(
+        ("first", "second", "expected_workers"),
+        [
+            ("postgres[15]", "postgres[15]", 1),
+            ("alice@example.org", "bob@example.org", 2),
+        ],
+    )
+    def test_group_names_with_nodeid_delimiters(
+        self, pytester: pytest.Pytester, first: str, second: str, expected_workers: int
+    ) -> None:
+        pytester.makepyfile(
+            test_users=f"""
+                import pytest
+
+                @pytest.mark.xdist_group({first!r})
+                def test_first(): pass
+
+                @pytest.mark.xdist_group({second!r})
+                def test_second(): pass
+            """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        result.assert_outcomes(passed=2)
+        workers = get_workers_and_test_count_by_prefix(
+            "test_users.py::", result.outlines
+        )
+        assert sum(workers.values()) == 2
+        assert len(workers) == expected_workers
+
     def test_by_module(self, pytester: pytest.Pytester) -> None:
         test_file = """
             import pytest
