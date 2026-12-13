@@ -383,16 +383,25 @@ class WorkerController:
 
     def shutdown(self) -> None:
         if not self._down:
-            try:
-                self.sendcommand("shutdown")
-            except OSError:
-                pass
+            self.sendcommand("shutdown")
             self._shutdown_sent = True
 
     def sendcommand(self, name: str, **kwargs: object) -> None:
-        """Send a named parametrized command to the other side."""
+        """Send a named parametrized command to the other side.
+
+        A worker can finish or die while its events are still queued in the
+        controller, so the channel may already be closed. That is not an error
+        here: the worker's ``workerfinished`` or ``errordown`` event follows and
+        decides what happens to the node and its pending tests.
+        """
+        if self._down:
+            self.log(f"not sending command {name}: worker is down")
+            return
         self.log(f"sending command {name}(**{kwargs})")
-        self.channel.send((name, kwargs))
+        try:
+            self.channel.send((name, kwargs))
+        except OSError as e:
+            self.log(f"not sending command {name}: {e}")
 
     def notify_inproc(self, eventname: str, **kwargs: object) -> None:
         self.log(f"queuing {eventname}(**{kwargs})")
