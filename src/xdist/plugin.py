@@ -192,8 +192,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         metavar="maxprocesses",
         action="store",
         type=int,
-        help="Limit the maximum number of workers to process the tests when using --numprocesses "
-        "with 'auto' or 'logical'",
+        help="Cap the worker count selected by --numprocesses",
     )
     group.addoption(
         "--max-worker-restart",
