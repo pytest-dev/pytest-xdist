@@ -317,6 +317,26 @@ class TestLoadScheduling:
 
 
 class TestWorkStealingScheduling:
+    def test_worker_loss_before_collection_keeps_peers_available(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = WorkStealingScheduling(config)
+        original, peer, replacement = MockNode(), MockNode(), MockNode()
+        collection = ["test_example.py::test_first", "test_example.py::test_second"]
+        sched.add_node(original)
+        sched.add_node(peer)
+        sched.add_node_collection(peer, collection)
+
+        assert sched.remove_node(original) is None
+        assert not peer.shutting_down
+
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+        assert peer.sent == [0]
+        assert replacement.sent == [1]
+
     def test_ideal_case(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
         sched = WorkStealingScheduling(config)
