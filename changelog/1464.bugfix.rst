@@ -1,0 +1,1 @@
+Call the collection hooks once per collection in ``--looponfail``.

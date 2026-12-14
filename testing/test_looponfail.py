@@ -112,6 +112,32 @@ class TestStatRecorder:
 
 
 class TestRemoteControl:
+    def test_collection_hooks_run_once(self, pytester: pytest.Pytester) -> None:
+        item = pytester.getitem("def test_func(): pass")
+        pytester.makeconftest(
+            """
+            from pathlib import Path
+
+            def record_hook(name):
+                with Path(__file__).with_name("collection-hooks.log").open(
+                    "a", encoding="utf-8"
+                ) as log:
+                    print(name, file=log)
+
+            def pytest_collection_modifyitems():
+                record_hook("modifyitems")
+
+            def pytest_collection_finish():
+                record_hook("finish")
+            """
+        )
+
+        control = RemoteControl(item.config)
+        control.loop_once()
+
+        calls = (pytester.path / "collection-hooks.log").read_text(encoding="utf-8")
+        assert calls.splitlines() == ["modifyitems", "finish"]
+
     def test_nofailures(self, pytester: pytest.Pytester) -> None:
         item = pytester.getitem("def test_func(): pass\n")
         control = RemoteControl(item.config)
