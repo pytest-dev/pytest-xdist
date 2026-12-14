@@ -1865,3 +1865,29 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest()
     assert result.ret == 0
+
+
+def test_process_from_remote_exception_does_not_crash_session(
+    pytester: pytest.Pytester,
+) -> None:
+    """An exception in process_from_remote replaces the worker once without KeyError (#1462)."""
+    pytester.makeconftest(
+        """
+        def pytest_report_from_serializable(config, data):
+            if data.get("nodeid", "").endswith("::test_bad") and data.get("when") == "call":
+                raise RuntimeError("deserialization failed")
+        """
+    )
+    pytester.makepyfile(
+        """
+        def test_bad():
+            pass
+
+        def test_ok():
+            pass
+        """
+    )
+    result = pytester.runpytest("-n2")
+    assert result.ret == pytest.ExitCode.TESTS_FAILED
+    assert "KeyError" not in result.stdout.str()
+    result.assert_outcomes(failed=1, passed=1)
