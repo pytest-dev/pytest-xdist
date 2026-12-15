@@ -6,6 +6,10 @@ from typing import Protocol
 from xdist.workermanage import WorkerController
 
 
+class CollectionMismatch(Exception):
+    """A worker collected different tests after scheduling started."""
+
+
 class Scheduling(Protocol):
     @property
     def nodes(self) -> list[WorkerController]: ...
