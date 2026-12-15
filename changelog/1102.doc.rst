@@ -1,0 +1,2 @@
+Explain how to declare the ``pytest_xdist_auto_num_workers`` hook as optional
+when sharing a pytest configuration with environments that do not load xdist.
