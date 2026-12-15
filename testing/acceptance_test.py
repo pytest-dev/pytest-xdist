@@ -1354,6 +1354,26 @@ class TestLoadScope:
             "test_b.py::test", result.outlines
         ) in ({"gw0": 10}, {"gw1": 10})
 
+    def test_duplicate_node_ids_are_not_dropped(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        test_file = """
+            def test_one():
+                pass
+
+            def test_two():
+                pass
+        """
+        test_path = pytester.makepyfile(test_d=test_file)
+        result = pytester.runpytest(
+            "--keep-duplicates",
+            str(test_path),
+            str(test_path),
+            "-n2",
+            "--dist=loadscope",
+        )
+        result.assert_outcomes(passed=4)
+
     def test_by_class(self, pytester: pytest.Pytester) -> None:
         pytester.makepyfile(
             test_a="""

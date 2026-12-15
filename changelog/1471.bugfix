@@ -1,0 +1,1 @@
+Preserve duplicate collected node IDs by scheduling loadscope and loadgroup work units by collection index instead of node ID.

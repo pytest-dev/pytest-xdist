@@ -18,6 +18,7 @@ from xdist.dsession import TerminalDistReporter
 from xdist.dsession import WorkerStatus
 from xdist.report import report_collection_diff
 from xdist.scheduler import EachScheduling
+from xdist.scheduler import LoadGroupScheduling
 from xdist.scheduler import LoadScheduling
 from xdist.scheduler import LoadScopeScheduling
 from xdist.scheduler import WorkStealingScheduling
@@ -545,6 +546,36 @@ class TestLoadScopeScheduling:
         sched.add_node_collection(node3, collection)
         sched.schedule()
         assert node3.sent
+
+    @pytest.mark.parametrize(
+        "scheduler_class", [LoadScopeScheduling, LoadGroupScheduling]
+    )
+    def test_duplicate_collection_ids_keep_collection_index(
+        self,
+        pytester: pytest.Pytester,
+        scheduler_class: type[LoadScopeScheduling],
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = scheduler_class(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        collection = [
+            "a.py::test",
+            "a.py::test",
+            "b.py::test",
+            "b.py::test",
+        ]
+        sched.add_node_collection(node1, collection)
+        sched.add_node_collection(node2, collection)
+        sched.schedule()
+
+        assert sorted(node1.sent + node2.sent) == [0, 1, 2, 3]
+        for index in (0, 1):
+            sched.mark_test_complete(node1, index)
+        for index in (2, 3):
+            sched.mark_test_complete(node2, index)
+        assert sched.tests_finished
 
     def test_replacement_with_different_collection_is_shut_down(
         self, pytester: pytest.Pytester
