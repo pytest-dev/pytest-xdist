@@ -212,9 +212,13 @@ class DSession:
         workerready before shutdown was triggered.
         """
         self.config.hook.pytest_testnodedown(node=node, error=None)
+        terminal = node.workeroutput.get(_TERMINAL_ERROR_KEY)
+        if terminal is not None and terminal[0] == "internal_error":
+            self.worker_internal_error(node, terminal[1])
         terminal_error = self._terminal_worker_error(node)
         if terminal_error is not None:
-            # The worker ended the whole session (usage error or pytest.exit()):
+            # The worker ended the whole session (usage error, pytest.exit()
+            # or an internal error):
             # drop its pending tests, stop the other workers and let pytest
             # report the original error with its exit code.
             self._active_nodes.remove(node)

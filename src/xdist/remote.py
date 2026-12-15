@@ -184,6 +184,15 @@ class WorkerInteractor:
             )
             workeroutput[_TERMINAL_ERROR_KEY] = ("exit", (exc.msg, exc.returncode))
             raise
+        except Exception:
+            # Without xdist this error ends pytest with a traceback; report it
+            # so the controller fails the run instead of dropping it.
+            workeroutput["exitstatus"] = int(pytest.ExitCode.INTERNAL_ERROR)
+            workeroutput[_TERMINAL_ERROR_KEY] = (
+                "internal_error",
+                str(pytest.ExceptionInfo.from_current().getrepr()),
+            )
+            raise
         finally:
             # Always report back, even if another sessionfinish hook raised,
             # otherwise the controller treats this worker as crashed.

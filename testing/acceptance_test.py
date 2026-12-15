@@ -133,7 +133,10 @@ class TestDistribution:
 
         result = pytester.runpytest("-n2")
 
-        result.stdout.fnmatch_lines(["*2 passed*"])
+        result.stdout.fnmatch_lines_random(
+            ["*2 passed*", "*RuntimeError: boom in sessionfinish*"]
+        )
+        assert result.ret == pytest.ExitCode.INTERNAL_ERROR
         assert "Not properly terminated" not in result.stdout.str()
         assert "replacing crashed worker" not in result.stdout.str()
 
