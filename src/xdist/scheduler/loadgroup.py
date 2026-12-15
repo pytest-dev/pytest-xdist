@@ -23,6 +23,7 @@ class LoadGroupScheduling(LoadScopeScheduling):
             self.log = Producer("loadgroupsched")
         else:
             self.log = log.loadgroupsched
+        self._group_names: dict[str, str] = {}
 
     def add_node_collection(
         self,
@@ -32,10 +33,18 @@ class LoadGroupScheduling(LoadScopeScheduling):
     ) -> None:
         if group_names is not None:
             assert len(collection) == len(group_names)
-            collection = [
-                f"{nodeid}@{group_name}" if group_name is not None else nodeid
-                for nodeid, group_name in zip(collection, group_names, strict=False)
-            ]
+            tagged_collection = []
+            for nodeid, group_name in zip(collection, group_names, strict=False):
+                if group_name is None:
+                    tagged_collection.append(nodeid)
+                else:
+                    # Keep the group in the ID so workers that disagree on it
+                    # still show a collection difference, and remember the group
+                    # so it never has to be parsed back out of the ID.
+                    tagged_nodeid = f"{nodeid}@{group_name}"
+                    self._group_names[tagged_nodeid] = group_name
+                    tagged_collection.append(tagged_nodeid)
+            collection = tagged_collection
         super().add_node_collection(node, collection)
 
     def _split_scope(self, nodeid: str) -> str:
@@ -59,9 +68,10 @@ class LoadGroupScheduling(LoadScopeScheduling):
             example/loadsuite/test/test_gamma.py::test_beta0@gname
             example/loadsuite/test/test_delta.py::Gamma1::test_gamma0@gname
 
-        This function will group tests with the scope determined by splitting the first ``@``
-        from the right. That is, test will be grouped in a single work unit when they have
-        same group name. In the above example, scopes will be::
+        The scope of a test in a group is its group name, as sent by the worker along
+        with the collection, so tests with the same group name are grouped in a single
+        work unit. Every other test is its own scope. In the above example, scopes
+        will be::
 
             example/loadsuite/test/test_beta.py::test_beta0
             example/loadsuite/test/test_delta.py::Delta1::test_delta0
@@ -69,8 +79,4 @@ class LoadGroupScheduling(LoadScopeScheduling):
             gname
             gname
         """
-        if nodeid.rfind("@") > nodeid.rfind("]"):
-            # check the index of ']' to avoid the case: parametrize mark value has '@'
-            return nodeid.split("@")[-1]
-        else:
-            return nodeid
+        return self._group_names.get(nodeid, nodeid)

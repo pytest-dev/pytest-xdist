@@ -1705,6 +1705,55 @@ class TestGroupScope:
         result.assert_outcomes(passed=1)
         assert result.ret == 0
 
+    def test_group_name_with_closing_bracket(self, pytester: pytest.Pytester) -> None:
+        """A "]" in the group name does not break the group up (#1463)."""
+        pytester.makepyfile(
+            test_a="""
+            import pytest
+
+            @pytest.mark.xdist_group("a]b")
+            def test_1():
+                pass
+
+            @pytest.mark.xdist_group("a]b")
+            def test_2():
+                pass
+
+            @pytest.mark.xdist_group("a]b")
+            def test_3():
+                pass
+
+            @pytest.mark.xdist_group("a]b")
+            def test_4():
+                pass
+        """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        result.assert_outcomes(passed=4)
+        workers = get_workers_and_test_count_by_prefix("test_a.py::", result.outlines)
+        assert len(workers) == 1
+
+    def test_group_names_with_at_sign(self, pytester: pytest.Pytester) -> None:
+        """Groups whose names share the text after an "@" stay separate (#1463)."""
+        pytester.makepyfile(
+            test_a="""
+            import pytest
+
+            @pytest.mark.xdist_group("x@b")
+            def test_x():
+                pass
+
+            @pytest.mark.xdist_group("y@b")
+            def test_y():
+                pass
+        """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        result.assert_outcomes(passed=2)
+        x = get_workers_and_test_count_by_prefix("test_a.py::test_x", result.outlines)
+        y = get_workers_and_test_count_by_prefix("test_a.py::test_y", result.outlines)
+        assert x.keys() != y.keys()
+
 
 class TestLocking:
     _test_content = """

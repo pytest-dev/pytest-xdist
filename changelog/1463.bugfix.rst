@@ -1,0 +1,1 @@
+Fix ``--dist=loadgroup`` splitting up a group whose name contains ``]``, or merging groups whose names share the text after their last ``@`` (such as ``x@b``, ``y@b`` and ``b``).
