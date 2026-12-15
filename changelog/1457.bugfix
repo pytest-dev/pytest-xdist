@@ -1,0 +1,1 @@
+Keep healthy work-stealing workers available when another worker exits during initial collection.
