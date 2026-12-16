@@ -496,6 +496,26 @@ class TestWorkStealingScheduling:
 
 
 class TestLoadScopeScheduling:
+    def test_count_pending_occurrences_once(self, pytester: pytest.Pytester) -> None:
+        sched = LoadScopeScheduling(pytester.parseconfig("--tx=popen"))
+        node = MockNode()
+        sched.add_node(node)
+        sched.add_node_collection(node, ["a.py::test"] * 4 + ["b.py::test"])
+        sched.schedule()
+
+        sched.mark_test_complete(node, 0)
+        sched.mark_test_complete(node, 0)
+        assert node.sent == [0, 1, 2, 3]
+        sched.mark_test_complete(node, 1)
+        assert node.sent == [0, 1, 2, 3, 4]
+        sched.mark_test_complete(node, 2)
+        assert not bool(sched.tests_finished)
+        sched.mark_test_complete(node, 3)
+        assert sched.tests_finished
+        assert bool(sched.has_pending)
+        sched.mark_test_complete(node, 4)
+        assert not sched.has_pending
+
     def test_replacement_nodes_collecting_one_at_a_time(
         self, pytester: pytest.Pytester
     ) -> None:
