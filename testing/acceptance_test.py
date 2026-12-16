@@ -1687,6 +1687,46 @@ class TestGroupScope:
         b_1 = next(t[2] for t in res if "test_b.py::test_1" in t[2])
         assert a_1[0] == b_1[0]
 
+    def test_group_name_with_closing_bracket(self, pytester: pytest.Pytester) -> None:
+        """A group name containing ``]`` still groups its tests together (#1463)."""
+        test_file = """
+            import pytest
+            @pytest.mark.xdist_group("a]b")
+            def test_1():
+                pass
+        """
+        pytester.makepyfile(test_a=test_file, test_b=test_file)
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        res = parse_tests_and_workers_from_output(result.outlines)
+        assert len(res) == 2
+        a_1 = next(t for t in res if "test_a.py::test_1" in t[2])
+        b_1 = next(t for t in res if "test_b.py::test_1" in t[2])
+        assert a_1[0] == b_1[0]
+
+    def test_group_names_sharing_a_suffix_after_at(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        """Group names differing only before ``@`` stay in separate groups (#1463)."""
+        pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.xdist_group("x@b")
+            def test_1():
+                pass
+
+            @pytest.mark.xdist_group("y@b")
+            def test_2():
+                pass
+        """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        res = parse_tests_and_workers_from_output(result.outlines)
+        assert len(res) == 2
+        test_1 = next(t for t in res if "::test_1" in t[2])
+        test_2 = next(t for t in res if "::test_2" in t[2])
+        assert test_1[0] != test_2[0]
+
     def test_late_deselection(self, pytester: pytest.Pytester) -> None:
         """Group names match the items left after a late deselection (#1399)."""
         pytester.makeconftest(
