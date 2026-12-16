@@ -67,7 +67,7 @@ new socket host with something like this::
 
 
 Using proxies to run multiple workers on remote machines
----------------------------------------
+--------------------------------------------------------
 
 In case you want to run multiple workers on a remote machine,
 you can create a proxy gateway for the machine, and run multiple
