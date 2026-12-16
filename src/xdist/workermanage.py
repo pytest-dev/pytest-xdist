@@ -87,6 +87,10 @@ class NodeManager:
         if self.roots:
             for root in self.roots:
                 self.rsync(gateway, root, **self.rsyncoptions)
+            # A synced package can otherwise remain invisible to a cached importer.
+            gateway.remote_exec(
+                "import importlib; importlib.invalidate_caches()"
+            ).waitclose()
 
     def setup_nodes(
         self,
