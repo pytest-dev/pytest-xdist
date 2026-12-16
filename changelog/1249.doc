@@ -1,0 +1,1 @@
+Document how to keep dot progress output in distributed runs when pytest live logging is enabled.
