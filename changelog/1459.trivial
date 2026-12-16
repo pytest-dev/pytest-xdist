@@ -1,0 +1,1 @@
+Add regression coverage for requeuing a crashed test after partial batch completion in the load scheduler.

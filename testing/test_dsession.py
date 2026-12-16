@@ -129,6 +129,34 @@ class TestEachScheduling:
 
 
 class TestLoadScheduling:
+    def test_requeue_crashitem_after_partial_batch(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=popen")
+        sched = LoadScheduling(config)
+        collection = [f"test_file.py::test_{i}" for i in range(3)]
+        original = MockNode()
+        sched.add_node(original)
+        sched.add_node_collection(original, collection)
+        sched.schedule()
+        sched.mark_test_complete(original, 0)
+
+        # Emulate a pytest_handlecrashitem hook opting into one retry.
+        crashitem = sched.remove_node(original)
+        assert crashitem == collection[1]
+        sched.mark_test_pending(crashitem)
+
+        replacement = MockNode()
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+
+        # The completed test must stay complete and the queued sibling must survive.
+        assert sorted(replacement.sent) == [1, 2]
+        sched.mark_test_complete(replacement, 1)
+        sched.mark_test_complete(replacement, 2)
+        assert not sched.has_pending
+
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
         sched = LoadScheduling(config)
