@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 import importlib
+from pathlib import Path
 import shutil
+import textwrap
 import threading
 import time
-import textwrap
 import warnings
 
 import execnet
@@ -555,7 +555,6 @@ class MyWarningUnknown(UserWarning):
     # Changing the __module__ attribute is only safe if class can be imported
     # from there
     __module__ = "unknown"
-
 
 
 def test_unserialize_warning_message_serializes_imports(
