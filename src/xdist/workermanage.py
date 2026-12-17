@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 from typing import Any
 from typing import Literal
 from typing import Union
@@ -477,42 +478,48 @@ class WorkerController:
             self.notify_inproc("errordown", node=self, error=excinfo)
 
 
+_warning_message_lock = threading.RLock()
+
+
 def unserialize_warning_message(data: dict[str, Any]) -> warnings.WarningMessage:
-    import importlib
-
-    if data["message_module"]:
-        mod = importlib.import_module(data["message_module"])
-        cls = getattr(mod, data["message_class_name"])
-        message = None
-        if data["message_args"] is not None:
-            try:
-                message = cls(*data["message_args"])
-            except TypeError:
-                pass
-        if message is None:
-            # could not recreate the original warning instance;
-            # create a generic Warning instance with the original
-            # message at least
-            message_text = "{mod}.{cls}: {msg}".format(
-                mod=data["message_module"],
-                cls=data["message_class_name"],
-                msg=data["message_str"],
-            )
-            message = Warning(message_text)
-    else:
-        message = data["message_str"]
-
-    if data["category_module"]:
-        mod = importlib.import_module(data["category_module"])
-        category = getattr(mod, data["category_class_name"])
-    else:
-        category = None
-
-    kwargs = {"message": message, "category": category}
-    # access private _WARNING_DETAILS because the attributes vary between Python versions
-    for attr_name in warnings.WarningMessage._WARNING_DETAILS:  # type: ignore[attr-defined]
-        if attr_name in ("message", "category"):
-            continue
-        kwargs[attr_name] = data[attr_name]
-
-    return warnings.WarningMessage(**kwargs)
+    # Warning classes may live in packages with circular imports. Multiple
+    # worker receiver threads must not import those packages concurrently.
+    with _warning_message_lock:
+        import importlib
+    
+        if data["message_module"]:
+            mod = importlib.import_module(data["message_module"])
+            cls = getattr(mod, data["message_class_name"])
+            message = None
+            if data["message_args"] is not None:
+                try:
+                    message = cls(*data["message_args"])
+                except TypeError:
+                    pass
+            if message is None:
+                # could not recreate the original warning instance;
+                # create a generic Warning instance with the original
+                # message at least
+                message_text = "{mod}.{cls}: {msg}".format(
+                    mod=data["message_module"],
+                    cls=data["message_class_name"],
+                    msg=data["message_str"],
+                )
+                message = Warning(message_text)
+        else:
+            message = data["message_str"]
+    
+        if data["category_module"]:
+            mod = importlib.import_module(data["category_module"])
+            category = getattr(mod, data["category_class_name"])
+        else:
+            category = None
+    
+        kwargs = {"message": message, "category": category}
+        # access private _WARNING_DETAILS because the attributes vary between Python versions
+        for attr_name in warnings.WarningMessage._WARNING_DETAILS:  # type: ignore[attr-defined]
+            if attr_name in ("message", "category"):
+                continue
+            kwargs[attr_name] = data[attr_name]
+    
+        return warnings.WarningMessage(**kwargs)
