@@ -1,0 +1,1 @@
+Serialize warning-message decoding to prevent concurrent imports from racing in worker receiver threads.
