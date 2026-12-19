@@ -23,6 +23,7 @@ class LoadGroupScheduling(LoadScopeScheduling):
             self.log = Producer("loadgroupsched")
         else:
             self.log = log.loadgroupsched
+        self._group_names: dict[str, str] = {}
 
     def add_node_collection(
         self,
@@ -32,10 +33,9 @@ class LoadGroupScheduling(LoadScopeScheduling):
     ) -> None:
         if group_names is not None:
             assert len(collection) == len(group_names)
-            collection = [
-                f"{nodeid}@{group_name}" if group_name is not None else nodeid
-                for nodeid, group_name in zip(collection, group_names, strict=False)
-            ]
+            for nodeid, group_name in zip(collection, group_names, strict=False):
+                if group_name is not None:
+                    self._group_names[nodeid] = group_name
         super().add_node_collection(node, collection)
 
     def _split_scope(self, nodeid: str) -> str:
@@ -51,26 +51,10 @@ class LoadGroupScheduling(LoadScopeScheduling):
         #. Method of a class in a test module.
         #. Doctest in a function in a package.
 
-        With loadgroup, two cases are added::
-
-            example/loadsuite/test/test_beta.py::test_beta0
-            example/loadsuite/test/test_delta.py::Delta1::test_delta0
-            example/loadsuite/epsilon/__init__.py::epsilon.epsilon
-            example/loadsuite/test/test_gamma.py::test_beta0@gname
-            example/loadsuite/test/test_delta.py::Gamma1::test_gamma0@gname
-
-        This function will group tests with the scope determined by splitting the first ``@``
-        from the right. That is, test will be grouped in a single work unit when they have
-        same group name. In the above example, scopes will be::
-
-            example/loadsuite/test/test_beta.py::test_beta0
-            example/loadsuite/test/test_delta.py::Delta1::test_delta0
-            example/loadsuite/epsilon/__init__.py::epsilon.epsilon
-            gname
-            gname
+        With loadgroup, a nodeid carrying an ``xdist_group`` mark is grouped under
+        that group name instead. Workers report the group name of each collected
+        item separately, so the scope comes from that mapping and the nodeid itself
+        is left untouched: ``@`` and ``]`` inside a group name can no longer be
+        mistaken for the separator used to recover it.
         """
-        if nodeid.rfind("@") > nodeid.rfind("]"):
-            # check the index of ']' to avoid the case: parametrize mark value has '@'
-            return nodeid.split("@")[-1]
-        else:
-            return nodeid
+        return self._group_names.get(nodeid, nodeid)
