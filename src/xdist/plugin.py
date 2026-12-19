@@ -88,6 +88,14 @@ def _auto_num_workers_psutil(config: pytest.Config) -> int | None:
         use_logical: bool = config.option.numprocesses == "logical"
         count = psutil.cpu_count(logical=use_logical) or psutil.cpu_count()
         if count:
+            # Host CPU counts can exceed the CPUs available to this process.
+            try:
+                affinity = psutil.Process().cpu_affinity()
+            except (AttributeError, NotImplementedError, OSError, psutil.Error):
+                pass
+            else:
+                if affinity:
+                    return min(count, len(affinity))
             return count
         return None
 
