@@ -93,6 +93,15 @@ The test distribution algorithm is configured with the ``--dist`` command-line o
   class-level fixtures. Grouping by class takes priority over grouping by
   module.
 
+  By default, ``--loadscope-reorder`` queues groups with more tests first.
+  To queue groups in the order they first appear in the collected tests,
+  for example when a plugin has reordered the collection, use::
+
+      pytest -n 2 --dist loadscope --no-loadscope-reorder
+
+  This controls how groups are queued. Tests on different workers can still
+  run in parallel, so there is no guaranteed execution order across workers.
+
 * ``--dist loadfile``: Tests are grouped by their containing file. Groups are
   distributed to available workers as whole units. This guarantees that all
   tests in a file run in the same worker.
