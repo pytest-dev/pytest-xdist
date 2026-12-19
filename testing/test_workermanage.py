@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+import importlib
 from pathlib import Path
 import shutil
 import textwrap
+import threading
+import time
 import warnings
 
 import execnet
@@ -551,6 +555,39 @@ class MyWarningUnknown(UserWarning):
     # Changing the __module__ attribute is only safe if class can be imported
     # from there
     __module__ = "unknown"
+
+
+def test_unserialize_warning_message_serializes_imports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        warnings.warn("hello", UserWarning)
+
+    data = serialize_warning_message(recorded[0])
+    original_import_module = importlib.import_module
+    counter_lock = threading.Lock()
+    active_imports = 0
+    max_active_imports = 0
+
+    def tracked_import_module(name: str, package: str | None = None) -> object:
+        nonlocal active_imports, max_active_imports
+        with counter_lock:
+            active_imports += 1
+            max_active_imports = max(max_active_imports, active_imports)
+        try:
+            time.sleep(0.02)
+            return original_import_module(name, package)
+        finally:
+            with counter_lock:
+                active_imports -= 1
+
+    monkeypatch.setattr(importlib, "import_module", tracked_import_module)
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        list(executor.map(unserialize_warning_message, [data, data]))
+
+    assert max_active_imports == 1
 
 
 def test_warning_serialization_tweaked_module() -> None:
