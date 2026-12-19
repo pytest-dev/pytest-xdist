@@ -1,6 +1,7 @@
 from contextlib import suppress
 import os
 from pathlib import Path
+import re
 import sys
 
 import execnet
@@ -366,6 +367,38 @@ def test_python_envvar_auto_num_workers_warn(
     with pytest.warns(UserWarning):
         check_options(config)
     assert config.getoption("numprocesses") == 3
+
+
+@pytest.mark.parametrize(
+    ("variable", "message"),
+    [
+        (
+            "PYTEST_XDIST_AUTO_NUM_WORKERS",
+            "PYTEST_XDIST_AUTO_NUM_WORKERS is not a number: 'fourscore'",
+        ),
+        ("-X cpu_count", "-X cpu_count value is not a number: 'fourscore'"),
+        ("PYTHON_CPU_COUNT", "PYTHON_CPU_COUNT is not a number: 'fourscore'"),
+    ],
+)
+def test_auto_num_workers_warning_shows_value(
+    pytester: pytest.Pytester,
+    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch_3_cpus: None,
+    variable: str,
+    message: str,
+) -> None:
+    from xdist.plugin import pytest_cmdline_main as check_options
+
+    monkeypatch.delenv("PYTEST_XDIST_AUTO_NUM_WORKERS", raising=False)
+    monkeypatch.delitem(getattr(sys, "_xoptions", {}), "cpu_count", raising=False)
+    if variable == "-X cpu_count":
+        monkeypatch.setitem(getattr(sys, "_xoptions", {}), "cpu_count", "fourscore")
+    else:
+        monkeypatch.setenv(variable, "fourscore")
+
+    config = pytester.parseconfigure("-nauto")
+    with pytest.warns(UserWarning, match=re.escape(message)):
+        check_options(config)
 
 
 def test_auto_num_workers_hook_overrides_envvar(
