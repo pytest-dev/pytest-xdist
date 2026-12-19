@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import pathlib
+import os
 from pathlib import Path
 import shutil
-import tempfile
 import textwrap
 import unittest.mock
 
@@ -193,8 +192,8 @@ class TestRemoteControl:
         # code when the subprocess interpreter is starting up. We just need to
         # install our module in the search path, which we can accomplish by
         # adding a temporary directory to PYTHONPATH.
-        tmpdir = tempfile.TemporaryDirectory()
-        with open(pathlib.Path(tmpdir.name) / "sitecustomize.py", "w") as custom:
+        site_dir = pytester.mkdir("site")
+        with (site_dir / "sitecustomize.py").open("w", encoding="utf-8") as custom:
             print(
                 textwrap.dedent(
                     """
@@ -205,7 +204,7 @@ class TestRemoteControl:
                 file=custom,
             )
 
-        monkeypatch.setenv("PYTHONPATH", tmpdir.name, prepend=":")
+        monkeypatch.setenv("PYTHONPATH", str(site_dir), prepend=os.pathsep)
 
         item = pytester.getitem(
             textwrap.dedent(
