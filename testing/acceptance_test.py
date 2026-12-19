@@ -1169,6 +1169,67 @@ class TestNodeFailure:
                 "* no tests ran in *",
             ]
         )
+        assert res.ret == pytest.ExitCode.INTERRUPTED
+
+    @pytest.mark.parametrize("restart_budget", [0, 1])
+    def test_worker_crash_before_collection(
+        self, pytester: pytest.Pytester, restart_budget: int
+    ) -> None:
+        pytester.makepyfile("def test_ok(): pass")
+        pytester.makeconftest(
+            """
+            import os
+            from pathlib import Path
+            import time
+
+            collected = Path(__file__).with_name("other-worker-collected")
+
+            if os.environ.get("PYTEST_XDIST_WORKER") == "gw0":
+                deadline = time.monotonic() + 30
+                while not collected.exists() and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                if not collected.exists():
+                    raise RuntimeError("timed out waiting for collection")
+                raise RuntimeError("worker conftest failed to import")
+
+            def pytest_xdist_node_collection_finished(node, ids):
+                if node.gateway.id == "gw1":
+                    collected.touch()
+            """
+        )
+
+        res = pytester.runpytest_subprocess(
+            "-n2", f"--max-worker-restart={restart_budget}", timeout=45
+        )
+        res.stdout.fnmatch_lines(
+            [
+                "*_pytest.config.ConftestImportFailure: *worker conftest failed to import*"
+            ]
+        )
+        if restart_budget == 0:
+            assert res.ret == pytest.ExitCode.INTERRUPTED
+            res.stdout.fnmatch_lines(["*no tests ran in*"])
+        else:
+            assert res.ret == pytest.ExitCode.OK
+            res.assert_outcomes(passed=1)
+
+    def test_worker_crash_during_session_finish(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        pytester.makepyfile("def test_ok(): pass")
+        pytester.makeconftest(
+            """
+            import os
+
+            def pytest_sessionfinish(session):
+                if hasattr(session.config, "workerinput"):
+                    os._exit(17)
+            """
+        )
+
+        res = pytester.runpytest_subprocess("-n1", "--max-worker-restart=0", timeout=30)
+        assert res.ret == pytest.ExitCode.INTERRUPTED
+        res.assert_outcomes(passed=1)
 
     def test_disable_restart(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
@@ -1180,6 +1241,7 @@ class TestNodeFailure:
         """
         )
         res = pytester.runpytest(f, "-n4", "--max-worker-restart=0")
+        assert res.ret == pytest.ExitCode.TESTS_FAILED
         res.stdout.fnmatch_lines(
             [
                 "worker gw* crashed and worker restarting disabled",
