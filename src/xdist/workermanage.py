@@ -18,6 +18,7 @@ import execnet
 import pytest
 
 from xdist.plugin import _sys_path
+from xdist.plugin import worker_cpus
 import xdist.remote
 from xdist.remote import Producer
 from xdist.remote import WorkerInfo
@@ -310,6 +311,7 @@ class WorkerController:
         self.putevent = putevent
         self.gateway = gateway
         self.config = config
+        self.worker_index = worker_index
         workercount = len(nodemanager.specs)
         ramp = getattr(config.option, "ramp", 0.0)
         rampdelay = ramp * worker_index / workercount if workercount and ramp else 0.0
@@ -320,6 +322,10 @@ class WorkerController:
             "mainargv": sys.argv,
             "rampdelay": rampdelay,
         }
+        if gateway.spec.popen:
+            cpus = worker_cpus(config, worker_index)
+            if cpus is not None:
+                self.workerinput["cpus"] = cpus
         self._down = False
         self._shutdown_sent = False
         self.log = Producer(f"workerctl-{gateway.id}", enabled=config.option.debug)

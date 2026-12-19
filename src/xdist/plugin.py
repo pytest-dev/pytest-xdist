@@ -133,6 +133,24 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     return 1
 
 
+def _available_cpus() -> list[int] | None:
+    """CPUs this process may run on, or None where affinity is not supported."""
+    if not hasattr(os, "sched_setaffinity"):
+        return None
+    return sorted(os.sched_getaffinity(0))
+
+
+def worker_cpus(config: pytest.Config, worker_index: int) -> list[int] | None:
+    """The disjoint CPU set for the local worker in slot ``worker_index``."""
+    per = getattr(config.option, "cpusperworker", None)
+    if per is None:
+        return None
+    available = _available_cpus()
+    if available is None:
+        return None
+    return available[worker_index * per : (worker_index + 1) * per] or None
+
+
 def parse_numprocesses(s: str) -> int | Literal["auto", "logical"]:
     if s in ("auto", "logical"):
         return s  # type: ignore[return-value]
@@ -193,6 +211,18 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store",
         type=int,
         help="Cap the worker count selected by --numprocesses",
+    )
+    group.addoption(
+        "--cpus-per-worker",
+        dest="cpusperworker",
+        metavar="N",
+        action="store",
+        type=int,
+        default=None,
+        help="Pin each local worker to N CPUs of its own, taken from the CPUs this "
+        "process may run on, before the worker starts pytest. "
+        "With -n auto/logical, the worker count becomes available CPUs // N. "
+        "Requires os.sched_setaffinity (Linux).",
     )
     group.addoption(
         "--max-worker-restart",
@@ -424,10 +454,23 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
         config.option.dist = "load"
 
     usepdb = config.getoption("usepdb", False)  # a core option
+    cpus_per_worker = config.option.cpusperworker
+    if cpus_per_worker is not None:
+        available = _available_cpus()
+        if cpus_per_worker < 1:
+            raise pytest.UsageError("--cpus-per-worker must be at least 1")
+        if available is None:
+            raise pytest.UsageError(
+                "--cpus-per-worker needs os.sched_setaffinity, "
+                "which this platform does not provide"
+            )
     if config.option.numprocesses in ("auto", "logical"):
         if usepdb:
             config.option.numprocesses = 0
             config.option.dist = "no"
+        elif cpus_per_worker is not None:
+            assert available is not None
+            config.option.numprocesses = max(1, len(available) // cpus_per_worker)
         else:
             auto_num_cpus = config.hook.pytest_xdist_auto_num_workers(config=config)
             config.option.numprocesses = auto_num_cpus
@@ -439,6 +482,14 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
         if config.option.maxprocesses:
             numprocesses = min(numprocesses, config.option.maxprocesses)
         config.option.tx = ["popen"] * numprocesses
+        if cpus_per_worker is not None:
+            assert available is not None
+            if numprocesses * cpus_per_worker > len(available):
+                raise pytest.UsageError(
+                    f"--cpus-per-worker={cpus_per_worker} with {numprocesses} workers "
+                    f"needs {numprocesses * cpus_per_worker} CPUs, "
+                    f"but only {len(available)} are available"
+                )
 
     if config.option.numprocesses == 0:
         config.option.dist = "no"

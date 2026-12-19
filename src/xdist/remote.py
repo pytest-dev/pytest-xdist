@@ -429,6 +429,11 @@ if __name__ == "__channelexec__":
     else:
         sys.path = change_sys_path
 
+    # Pin before pytest loads plugins and conftests, so libraries that size
+    # thread pools from the affinity mask at import time see only our CPUs.
+    if workerinput.get("cpus"):
+        os.sched_setaffinity(0, workerinput["cpus"])
+
     os.environ["PYTEST_XDIST_TESTRUNUID"] = workerinput["testrunuid"]
     os.environ["PYTEST_XDIST_WORKER"] = workerinput["workerid"]
     os.environ["PYTEST_XDIST_WORKER_COUNT"] = str(workerinput["workercount"])
