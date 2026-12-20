@@ -1,0 +1,1 @@
+Add the missing imports to the per-worker logging example so it can be copied into ``conftest.py``.
