@@ -136,6 +136,11 @@ to run tests in each of the environments.
 Specifying "rsync" dirs in an ini-file
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. warning::
+
+    The rsync feature is deprecated and will be removed in pytest-xdist 4.0.
+    See :doc:`remote` for information on running tests on remote workers.
+
 In a ``tox.ini`` or ``setup.cfg`` file in your root project directory
 you may specify directories to include or to exclude in synchronisation:
 
