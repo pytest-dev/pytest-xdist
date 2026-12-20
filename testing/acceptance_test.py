@@ -1170,6 +1170,34 @@ class TestNodeFailure:
             ]
         )
 
+    @pytest.mark.parametrize(
+        ("dist", "not_run"),
+        [
+            ("load", ["test_c"]),
+            ("loadscope", ["test_b", "test_c"]),
+        ],
+    )
+    def test_max_worker_restart_reports_tests_not_run(
+        self, pytester: pytest.Pytester, dist: str, not_run: list[str]
+    ) -> None:
+        f = pytester.makepyfile(
+            """
+            import os
+            def test_a(): os._exit(1)
+            def test_b(): pass
+            def test_c(): pass
+        """
+        )
+        res = pytester.runpytest(f, "-n2", f"--dist={dist}", "--max-worker-restart=0")
+        noun = "1 test was" if len(not_run) == 1 else f"{len(not_run)} tests were"
+        res.stdout.fnmatch_lines(
+            [
+                "* xdist: worker gw* crashed and worker restarting disabled *",
+                f"{noun} not run because no worker was left to run *:",
+                *(f"  *::{name}" for name in not_run),
+            ]
+        )
+
     def test_disable_restart(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """

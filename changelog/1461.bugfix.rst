@@ -1,0 +1,1 @@
+List the tests that were not run when ``--max-worker-restart`` is exhausted, instead of dropping them from the report without a word.
