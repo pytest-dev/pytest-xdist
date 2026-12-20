@@ -290,8 +290,8 @@ class DSession:
     def pytest_terminal_summary(self, terminalreporter: Any) -> None:
         if self.config.option.verbose >= 0 and self._summary_report:
             terminalreporter.write_sep("=", f"xdist: {self._summary_report}")
-            if self._max_worker_restart_reached:
-                self._report_tests_not_run(terminalreporter)
+        if self._max_worker_restart_reached:
+            self._report_tests_not_run(terminalreporter)
 
     def _report_tests_not_run(self, terminalreporter: Any) -> None:
         """List the tests left unrun because no worker was left to run them."""
@@ -300,13 +300,24 @@ class DSession:
         ]
         if not not_run:
             return
+        if hasattr(self.config, "get_verbosity"):
+            verbosity = self.config.get_verbosity(pytest.Config.VERBOSITY_TEST_CASES)
+        else:
+            verbosity = self.config.option.verbose
         count = len(not_run)
         tests, them = ("test was", "it") if count == 1 else ("tests were", "them")
-        terminalreporter.write_line(
-            f"{count} {tests} not run because no worker was left to run {them}:"
-        )
-        for nodeid in not_run:
+        summary = f"{count} {tests} not run because no worker was left to run {them}"
+        if verbosity < 0:
+            terminalreporter.write_line(summary)
+            return
+        terminalreporter.write_line(summary + ":")
+        shown = not_run if verbosity >= 2 else not_run[:8]
+        for nodeid in shown:
             terminalreporter.write_line(f"  {nodeid}")
+        if len(shown) < count:
+            terminalreporter.write_line(
+                f"  ... and {count - len(shown)} more, use '-vv' to show all"
+            )
 
     def worker_collectionfinish(
         self,
