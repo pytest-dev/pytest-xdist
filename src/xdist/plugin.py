@@ -140,15 +140,27 @@ def _available_cpus() -> list[int] | None:
     return sorted(os.sched_getaffinity(0))
 
 
-def worker_cpus(config: pytest.Config, worker_index: int) -> list[int] | None:
-    """The disjoint CPU set for the local worker in slot ``worker_index``."""
+def _count_local_workers(config: pytest.Config) -> int:
+    """Number of popen (local) workers the --tx specs will start."""
+    import execnet
+
+    from xdist.workermanage import parse_tx_spec_config
+
+    return sum(1 for spec in parse_tx_spec_config(config) if execnet.XSpec(spec).popen)
+
+
+def worker_cpus(config: pytest.Config, local_index: int) -> list[int] | None:
+    """The disjoint CPU set for the ``local_index``-th local (popen) worker."""
     per = getattr(config.option, "cpusperworker", None)
     if per is None:
         return None
     available = _available_cpus()
     if available is None:
         return None
-    return available[worker_index * per : (worker_index + 1) * per] or None
+    cpus = available[local_index * per : (local_index + 1) * per]
+    # pytest_cmdline_main checks the local worker count against the CPUs.
+    assert len(cpus) == per, (local_index, per, available)
+    return cpus
 
 
 def parse_numprocesses(s: str) -> int | Literal["auto", "logical"]:
@@ -482,18 +494,20 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
         if config.option.maxprocesses:
             numprocesses = min(numprocesses, config.option.maxprocesses)
         config.option.tx = ["popen"] * numprocesses
-        if cpus_per_worker is not None:
-            assert available is not None
-            if numprocesses * cpus_per_worker > len(available):
-                raise pytest.UsageError(
-                    f"--cpus-per-worker={cpus_per_worker} with {numprocesses} workers "
-                    f"needs {numprocesses * cpus_per_worker} CPUs, "
-                    f"but only {len(available)} are available"
-                )
 
     if config.option.numprocesses == 0:
         config.option.dist = "no"
         config.option.tx = []
+
+    if cpus_per_worker is not None and _is_distribution_mode(config):
+        assert available is not None
+        local_workers = _count_local_workers(config)
+        if local_workers * cpus_per_worker > len(available):
+            raise pytest.UsageError(
+                f"--cpus-per-worker={cpus_per_worker} with {local_workers} local workers "
+                f"needs {local_workers * cpus_per_worker} CPUs, "
+                f"but only {len(available)} are available"
+            )
 
     val = config.getvalue
     if not val("collectonly") and _is_distribution_mode(config) and usepdb:

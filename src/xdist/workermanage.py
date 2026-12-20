@@ -311,7 +311,6 @@ class WorkerController:
         self.putevent = putevent
         self.gateway = gateway
         self.config = config
-        self.worker_index = worker_index
         workercount = len(nodemanager.specs)
         ramp = getattr(config.option, "ramp", 0.0)
         rampdelay = ramp * worker_index / workercount if workercount and ramp else 0.0
@@ -323,7 +322,15 @@ class WorkerController:
             "rampdelay": rampdelay,
         }
         if gateway.spec.popen:
-            cpus = worker_cpus(config, worker_index)
+            # A replacement worker reuses the spec of the worker it replaces
+            # (DSession._clone_node), so remember the CPU set on the spec.
+            cpus = getattr(gateway.spec, "_xdist_cpus", None)
+            if cpus is None:
+                local_index = sum(
+                    1 for spec in nodemanager.specs[:worker_index] if spec.popen
+                )
+                cpus = worker_cpus(config, local_index)
+                gateway.spec._xdist_cpus = cpus  # type: ignore[attr-defined]
             if cpus is not None:
                 self.workerinput["cpus"] = cpus
         self._down = False

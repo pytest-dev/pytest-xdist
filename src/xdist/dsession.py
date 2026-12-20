@@ -413,7 +413,7 @@ class DSession:
         spec.id = None
         assert self.nodemanager is not None
         self.nodemanager.group.allocate_id(spec)
-        clone = self.nodemanager.setup_node(spec, self.queue.put, node.worker_index)
+        clone = self.nodemanager.setup_node(spec, self.queue.put)
         self._active_nodes.add(clone)
         return clone
 

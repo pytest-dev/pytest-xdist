@@ -1890,10 +1890,15 @@ def test_cpus_per_worker_pins_before_conftest(pytester: pytest.Pytester) -> None
         """
         import json, os
         # Recorded at import time, as a library sizing a thread pool would see it.
+        cpus = sorted(os.sched_getaffinity(0))
+        # Every thread of the worker (execnet's IO thread too) has the same mask.
+        threads = {
+            tuple(sorted(os.sched_getaffinity(int(tid))))
+            for tid in os.listdir("/proc/self/task")
+        } if os.path.isdir("/proc/self/task") else {tuple(cpus)}
+        assert threads == {tuple(cpus)}, threads
         with open("cpus.jsonl", "a") as f:
-            f.write(json.dumps(
-                [os.environ.get("PYTEST_XDIST_WORKER"), sorted(os.sched_getaffinity(0))]
-            ) + "\\n")
+            f.write(json.dumps([os.environ.get("PYTEST_XDIST_WORKER"), cpus]) + "\\n")
         """
     )
     pytester.makepyfile(
