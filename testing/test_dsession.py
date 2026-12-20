@@ -577,6 +577,84 @@ class TestLoadScopeScheduling:
         assert "Different tests were collected between" in reports[0].longrepr
 
 
+class TestLoadGroupScheduling:
+    def test_unmarked_nodeids_are_not_parsed(self, pytester: pytest.Pytester) -> None:
+        sched = LoadGroupScheduling(pytester.parseconfig("--tx=2*popen"))
+        first, second = MockNode(), MockNode()
+        ids = ["a.py::test_one@db", "a.py::test_two@db"]
+        sched.add_node(first)
+        sched.add_node(second)
+        sched.add_node_collection(first, ids)
+        sched.add_node_collection(second, ids, [None, None])
+        sched.schedule()
+        assert first.sent == [0]
+        assert second.sent == [1]
+
+    @pytest.mark.parametrize("replacement", [False, True])
+    @pytest.mark.parametrize(
+        ("nodeid", "group"),
+        [
+            ("a.py::test@db", "other"),
+            # Both pairs used to be encoded as "a.py::test@db@slow".
+            ("a.py::test", "db@slow"),
+        ],
+    )
+    def test_group_mismatch(
+        self, pytester: pytest.Pytester, replacement: bool, nodeid: str, group: str
+    ) -> None:
+        reports: list[pytest.CollectReport] = []
+
+        class CollectHook:
+            def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+                reports.append(report)
+
+        config = pytester.parseconfig("--tx=popen" if replacement else "--tx=2*popen")
+        config.pluginmanager.register(CollectHook())
+        sched = LoadGroupScheduling(config)
+        first, second = MockNode(), MockNode()
+        sched.add_node(first)
+        sched.add_node_collection(first, ["a.py::test@db"], ["slow"])
+        if replacement:
+            sched.schedule()
+            sched.remove_node(first)
+
+        sched.add_node(second)
+        sched.add_node_collection(second, [nodeid], [group])
+        sched.schedule()
+
+        assert not second.sent
+        assert len(reports) == 1
+        assert reports[0].failed
+        assert isinstance(reports[0].longrepr, str)
+        assert "-('a.py::test@db', 'slow')" in reports[0].longrepr
+        assert f"+{(nodeid, group)!r}" in reports[0].longrepr
+        if replacement:
+            assert second.shutting_down
+            assert second not in sched.registered_collections
+        else:
+            assert not first.sent
+
+    def test_replacement_preserves_nodeids(self, pytester: pytest.Pytester) -> None:
+        sched = LoadGroupScheduling(pytester.parseconfig("--tx=popen"))
+        first, second = MockNode(), MockNode()
+        ids = ["a.py::test_one", "a.py::test_two"]
+        groups = ["db@slow", "db@slow"]
+        sched.add_node(first)
+        sched.add_node_collection(first, ids, groups)
+        sched.schedule()
+        assert first.sent == [0, 1]
+        sched.mark_test_complete(first, 0)
+        assert sched.remove_node(first) == ids[1]
+
+        sched.add_node(second)
+        sched.add_node_collection(second, ids, groups)
+        sched.schedule()
+        assert second.sent == [1]
+        assert sched.has_pending
+        sched.mark_test_complete(second, 1)
+        assert not sched.has_pending
+
+
 @pytest.mark.parametrize(
     "scheduler", [LoadScopeScheduling, LoadFileScheduling, LoadGroupScheduling]
 )

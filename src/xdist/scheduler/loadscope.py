@@ -224,18 +224,16 @@ class LoadScopeScheduling:
         # Check that add_node() was called on the node before
         assert node in self.assigned_work
 
+        collection = list(collection)
+
         # A new node has been added later, perhaps an original one died.
         if self.collection_is_completed:
             # Assert that .schedule() should have been called by now
             assert self.collection
 
             # Check that the new collection matches the official collection
-            if collection != self.collection:
-                other_node = next(iter(self.registered_collections.keys()))
-
-                msg = report_collection_diff(
-                    self.collection, collection, other_node.gateway.id, node.gateway.id
-                )
+            msg = self._collection_diff(node, collection)
+            if msg:
                 self.log(msg)
                 rep = pytest.CollectReport(
                     nodeid=node.gateway.id,
@@ -248,7 +246,7 @@ class LoadScopeScheduling:
                 node.shutdown()
                 return
 
-        self.registered_collections[node] = list(collection)
+        self.registered_collections[node] = collection
 
     def mark_test_complete(
         self, node: WorkerController, item_index: int, duration: float = 0
@@ -440,6 +438,18 @@ class LoadScopeScheduling:
             for node in self.nodes:
                 node.shutdown()
 
+    def _collection_diff(
+        self, node: WorkerController, collection: Sequence[str]
+    ) -> str | None:
+        """Compare an initial or replacement worker with the first collection."""
+        first = next(iter(self.registered_collections))
+        return report_collection_diff(
+            self.registered_collections[first],
+            collection,
+            first.gateway.id,
+            node.gateway.id,
+        )
+
     def _check_nodes_have_same_collection(self) -> bool:
         """Return True if all nodes have collected the same items.
 
@@ -447,14 +457,9 @@ class LoadScopeScheduling:
         the collection differences and posting collection errors to
         pytest_collectreport hook.
         """
-        node_collection_items = list(self.registered_collections.items())
-        first_node, col = node_collection_items[0]
         same_collection = True
-
-        for node, collection in node_collection_items[1:]:
-            msg = report_collection_diff(
-                col, collection, first_node.gateway.id, node.gateway.id
-            )
+        for node, collection in list(self.registered_collections.items())[1:]:
+            msg = self._collection_diff(node, collection)
             if not msg:
                 continue
 
