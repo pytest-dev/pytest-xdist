@@ -1,0 +1,2 @@
+Document how to use a separate log file for each worker with pytest's
+``log_file`` setting or ``--log-file`` option.
