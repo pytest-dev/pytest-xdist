@@ -61,7 +61,7 @@ class DSession:
         self._max_worker_restart = get_default_max_worker_restart(self.config)
         # summary message to print at the end of the session
         self._summary_report: str | None = None
-        self.terminal = config.pluginmanager.getplugin("terminalreporter")
+        self.terminal = config.pluginmanager.get_plugin("terminalreporter")
         if self.terminal:
             self.trdist = TerminalDistReporter(config)
             config.pluginmanager.register(self.trdist, "terminaldistreporter")
@@ -492,7 +492,11 @@ class WorkerStatus(Enum):
 class TerminalDistReporter:
     def __init__(self, config: pytest.Config) -> None:
         self.config = config
-        self.tr = config.pluginmanager.getplugin("terminalreporter")
+        tr: pytest.TerminalReporter | None = config.pluginmanager.get_plugin(
+            "terminalreporter"
+        )
+        assert tr is not None
+        self.tr = tr
         self._status: dict[object, tuple[WorkerStatus, int]] = {}
         self._lastlen = 0
         self._isatty = getattr(self.tr, "isatty", self.tr.hasmarkup)
