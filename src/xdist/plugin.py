@@ -393,7 +393,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
         session = DSession(config)
         config.pluginmanager.register(session, "dsession")
-        tr = config.pluginmanager.getplugin("terminalreporter")
+        tr = config.pluginmanager.get_plugin("terminalreporter")
         if tr:
             tr.showfspath = False
 
