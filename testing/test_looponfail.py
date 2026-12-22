@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import pathlib
 from pathlib import Path
 import shutil
-import tempfile
+import sys
 import textwrap
 import unittest.mock
 
@@ -187,25 +186,10 @@ class TestRemoteControl:
     def test_ignore_sys_path_hook_entry(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Modifying sys.path as seen by the worker process is a bit tricky,
-        # because any changes made in the current process do not carry over.
-        # However, we can leverage the `sitecustomize` behavior to run arbitrary
-        # code when the subprocess interpreter is starting up. We just need to
-        # install our module in the search path, which we can accomplish by
-        # adding a temporary directory to PYTHONPATH.
-        tmpdir = tempfile.TemporaryDirectory()
-        with open(pathlib.Path(tmpdir.name) / "sitecustomize.py", "w") as custom:
-            print(
-                textwrap.dedent(
-                    """
-                    import sys
-                    sys.path.append('dummy.__path_hook__')
-                    """
-                ),
-                file=custom,
-            )
-
-        monkeypatch.setenv("PYTHONPATH", tmpdir.name, prepend=":")
+        """Placeholders of editable installs are kept as they are."""
+        monkeypatch.setattr(
+            "xdist.plugin._sys_path", [*sys.path, "dummy.__path_hook__"]
+        )
 
         item = pytester.getitem(
             textwrap.dedent(
@@ -341,6 +325,50 @@ class TestLooponFailing:
         monkeypatch.setattr(remotecontrol, "runsession", runsession_dups)
         remotecontrol.loop_once()
         assert len(remotecontrol.failures) == 1
+
+
+class TestReplayInvocation:
+    """The subprocess gets the config of the original invocation (pytest#1743)."""
+
+    def test_early_plugin(self, pytester: pytest.Pytester) -> None:
+        """A ``-p`` plugin takes part in argument parsing and conftest loading.
+
+        It is only importable because ``python -m pytest`` adds the current
+        directory to ``sys.path``, which the subprocess has to replay too (#335).
+        """
+        pytester.makepyfile(
+            earlyplugin="""
+                def pytest_addoption(parser):
+                    parser.addoption("--early")
+
+                def pytest_load_initial_conftests(early_config):
+                    early_config.early_seen = early_config.known_args_namespace.early
+            """,
+            test_early="""
+                def test_early(pytestconfig):
+                    assert pytestconfig.early_seen == "x"
+            """,
+        )
+        child = pytester.spawn(
+            f"{sys.executable} -m pytest -f -p earlyplugin --early=x"
+            " -W error::pytest.PytestAssertRewriteWarning test_early.py",
+            expect_timeout=30.0,
+        )
+        child.expect("1 passed")
+        child.expect("waiting for changes")
+        child.kill(15)
+
+    def test_options_reach_nested_workers(
+        self, pytester: pytest.Pytester, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        """Options are not lost when combined with ``-n`` (#767)."""
+        path = pytester.makepyfile("def test_fail(): assert 0")
+        config = pytester.parseconfigure("-n1", "--tb=line", path)
+        control = RemoteControl(config)
+        control.loop_once()
+        out = capfd.readouterr().out
+        assert "1 failed" in out
+        assert "def test_fail" not in out
 
 
 class TestFunctional:
