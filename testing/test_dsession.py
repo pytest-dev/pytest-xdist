@@ -86,6 +86,77 @@ def test_worker_usage_error_shuts_down_other_workers(
     assert other_worker.shutting_down
 
 
+@pytest.mark.parametrize(
+    ("args", "shown", "truncated"),
+    [
+        pytest.param(["-q"], 0, False, id="quiet"),
+        pytest.param([], 8, True, id="default"),
+        pytest.param(["-v"], 8, True, id="verbose"),
+        pytest.param(["-vv"], 18, False, id="very-verbose"),
+        pytest.param(
+            ["-q", "-o", "verbosity_test_cases=2"],
+            18,
+            False,
+            id="test-cases-verbose",
+            marks=pytest.mark.skipif(
+                not hasattr(pytest.Config, "get_verbosity"), reason="requires pytest 8"
+            ),
+        ),
+        pytest.param(
+            ["-vv", "-o", "verbosity_test_cases=-1"],
+            0,
+            False,
+            id="test-cases-quiet",
+            marks=pytest.mark.skipif(
+                not hasattr(pytest.Config, "get_verbosity"), reason="requires pytest 8"
+            ),
+        ),
+    ],
+)
+def test_unrun_summary_verbosity(
+    pytester: pytest.Pytester, args: list[str], shown: int, truncated: bool
+) -> None:
+    config = pytester.parseconfig(*args)
+    session = DSession(config)
+    session._summary_report = "worker restarting disabled"
+    session._max_worker_restart_reached = True
+    session._collected_ids = [f"test_example.py::test_{i:02d}" for i in range(20)]
+    session._reported_ids = set(session._collected_ids[:2])
+    output: list[str] = []
+    separators: list[str] = []
+    reporter = SimpleNamespace(
+        write_line=output.append,
+        write_sep=lambda separator, text: separators.append(text),
+    )
+
+    session.pytest_terminal_summary(reporter)
+
+    summary = "18 tests were not run because no worker was left to run them"
+    expected = [summary + (":" if shown else "")]
+    expected.extend(f"  {nodeid}" for nodeid in session._collected_ids[2 : 2 + shown])
+    if truncated:
+        expected.append("  ... and 10 more, use '-vv' to show all")
+    assert output == expected
+    assert separators == ([] if "-q" in args else ["xdist: worker restarting disabled"])
+
+
+@pytest.mark.parametrize("count", [8, 9])
+def test_unrun_summary_truncation_boundary(
+    pytester: pytest.Pytester, count: int
+) -> None:
+    session = DSession(pytester.parseconfig())
+    session._collected_ids = [f"test_example.py::test_{i}" for i in range(count)]
+    output: list[str] = []
+
+    session._report_tests_not_run(SimpleNamespace(write_line=output.append))
+
+    expected = [f"{count} tests were not run because no worker was left to run them:"]
+    expected.extend(f"  test_example.py::test_{i}" for i in range(8))
+    if count == 9:
+        expected.append("  ... and 1 more, use '-vv' to show all")
+    assert output == expected
+
+
 class TestEachScheduling:
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
