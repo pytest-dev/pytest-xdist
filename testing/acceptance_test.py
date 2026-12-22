@@ -1971,3 +1971,23 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest()
     assert result.ret == 0
+
+
+def test_named_main_plugins_reach_workers(pytester: pytest.Pytester) -> None:
+    """Plugins passed by name to ``pytest.main()`` are loaded in workers too."""
+    pytester.makepyfile(
+        namedplugin="""
+            def pytest_addoption(parser):
+                parser.addoption("--named")
+        """,
+        test_it="def test_it(pytestconfig): assert pytestconfig.option.named == 'x'",
+        run="""
+            import sys
+            import pytest
+
+            sys.exit(pytest.main(["-n1", "--named=x", "test_it.py"], ["namedplugin"]))
+        """,
+    )
+    result = pytester.runpython(pytester.path / "run.py")
+    assert result.ret == 0
+    result.stdout.fnmatch_lines(["*1 passed*"])

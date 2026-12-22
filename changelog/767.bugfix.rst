@@ -1,0 +1,5 @@
+``--looponfail`` now replays the original command line in its subprocess, instead of passing on the already parsed options.
+Plugins given with ``-p`` take part in argument parsing and conftest loading, options such as ``--tb`` are no longer lost when combined with ``-n``,
+and the subprocess uses the same ``sys.path`` as the main process.
+
+Plugins passed by name to ``pytest.main()`` are now loaded in workers too.
