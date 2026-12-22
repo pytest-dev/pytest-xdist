@@ -1,0 +1,3 @@
+pytest 10 provides ``--looponfail`` itself and ignores the version in ``pytest-xdist``.
+That version stays available for older versions of pytest, and will be removed once ``pytest-xdist`` requires pytest 10,
+instead of in ``pytest-xdist`` 4.0 as announced before.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 from pathlib import Path
 import shutil
 import sys
@@ -12,6 +13,34 @@ from xdist.looponfail import RemoteControl
 from xdist.looponfail import StatRecorder
 
 
+CORE_HAS_LOOPONFAIL = importlib.util.find_spec("_pytest.looponfail") is not None
+needs_xdist_looponfail = pytest.mark.skipif(
+    CORE_HAS_LOOPONFAIL, reason="pytest provides --looponfail itself"
+)
+
+
+class TestDeprecation:
+    @needs_xdist_looponfail
+    def test_old_pytest(self, pytester: pytest.Pytester) -> None:
+        pytester.makeini("[pytest]\nlooponfailroots = .")
+        pytester.makepyfile("def test_a(): pass")
+        result = pytester.runpytest()
+        result.assert_outcomes(passed=1)
+        result.stdout.fnmatch_lines(["*pytest 10 provides --looponfail itself*"])
+
+    @pytest.mark.skipif(not CORE_HAS_LOOPONFAIL, reason="needs --looponfail in pytest")
+    def test_new_pytest(self, pytester: pytest.Pytester) -> None:
+        """Only the option without an effect causes a warning."""
+        pytester.makepyfile("def test_a(): pass")
+        result = pytester.runpytest("-n1")
+        result.assert_outcomes(passed=1)
+        result.stdout.no_fnmatch_line("*looponfail*")
+        pytester.makeini("[pytest]\nlooponfailroots = .")
+        result = pytester.runpytest()
+        result.stdout.fnmatch_lines(["*looponfailroots config variable has no effect*"])
+
+
+@needs_xdist_looponfail
 class TestStatRecorder:
     def test_filechange(self, tmp_path: Path) -> None:
         tmp = tmp_path
@@ -110,6 +139,7 @@ class TestStatRecorder:
         assert not ret_values
 
 
+@needs_xdist_looponfail
 class TestRemoteControl:
     def test_nofailures(self, pytester: pytest.Pytester) -> None:
         item = pytester.getitem("def test_func(): pass\n")
@@ -206,6 +236,7 @@ class TestRemoteControl:
         assert not failures
 
 
+@needs_xdist_looponfail
 class TestLooponFailing:
     def test_looponfail_from_fail_to_ok(self, pytester: pytest.Pytester) -> None:
         modcol = pytester.getmodulecol(
@@ -327,6 +358,7 @@ class TestLooponFailing:
         assert len(remotecontrol.failures) == 1
 
 
+@needs_xdist_looponfail
 class TestReplayInvocation:
     """The subprocess gets the config of the original invocation (pytest#1743)."""
 
@@ -371,6 +403,7 @@ class TestReplayInvocation:
         assert "def test_fail" not in out
 
 
+@needs_xdist_looponfail
 class TestFunctional:
     def test_fail_to_ok(self, pytester: pytest.Pytester) -> None:
         p = pytester.makepyfile(

@@ -5,6 +5,18 @@ NOTE that we try to avoid loading and depending on application modules
 within the controlling process (the one that starts repeatedly test
 processes) otherwise changes to source code can crash
 the controlling process which should best never happen.
+
+pytest 10 provides ``--looponfail`` itself and ignores this plugin. It only stays for
+older versions of pytest, and only gets bug fixes.
+
+Once ``pytest>=10`` is required, remove:
+
+* this module, ``xdist._path``, and the ``xdist.looponfail`` entry point
+* the ``looponfailroots`` option and the deprecation warnings in ``xdist.plugin``
+* ``looponfail`` from the option overrides in ``xdist.workermanage``
+* ``testing/test_looponfail.py``, the ``visit_path`` tests in
+  ``testing/test_workermanage.py`` and the ``--looponfail`` check in
+  ``testing/test_plugin.py``
 """
 
 from __future__ import annotations
