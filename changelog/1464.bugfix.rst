@@ -1,0 +1,1 @@
+Fix ``--looponfail`` invoking ``pytest_collection_modifyitems`` and ``pytest_collection_finish`` twice per run, including avoiding duplicate ``pytest_collection_finish`` calls on stale-trail fallback collection.

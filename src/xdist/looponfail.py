@@ -206,15 +206,36 @@ class WorkerFailSession:
     def pytest_collection(self, session: pytest.Session) -> bool:
         self.session = session
         self.trails = self.current_command
-        hook = self.session.ihook
+        if not self.trails:
+            session.perform_collect(None)
+            return True
+
+        # Session.perform_collect invokes pytest_collection_finish in a finally
+        # block, so defer it during the trail attempt to avoid calling it twice
+        # if a stale trail triggers UsageError and falls back to full collection.
+        hook: Any = session.config.hook
+        orig_finish = hook.pytest_collection_finish
+        deferred_finish: list[dict[str, object]] = []
+
+        class _DeferredHookCaller:
+            def __call__(self, **kwargs: object) -> list[object]:
+                deferred_finish.append(kwargs)
+                return []
+
+            def __getattr__(self, name: str) -> Any:
+                return getattr(orig_finish, name)
+
+        hook.pytest_collection_finish = _DeferredHookCaller()
         try:
-            items = session.perform_collect(self.trails or None)
+            session.perform_collect(self.trails)
         except pytest.UsageError:
-            items = session.perform_collect(None)
-        hook.pytest_collection_modifyitems(
-            session=session, config=session.config, items=items
-        )
-        hook.pytest_collection_finish(session=session)
+            deferred_finish.clear()
+            hook.pytest_collection_finish = orig_finish
+            session.perform_collect(None)
+        finally:
+            hook.pytest_collection_finish = orig_finish
+            for kwargs in deferred_finish:
+                orig_finish(**kwargs)
         return True
 
     @pytest.hookimpl

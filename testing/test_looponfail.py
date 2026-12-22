@@ -342,6 +342,118 @@ class TestLooponFailing:
         remotecontrol.loop_once()
         assert len(remotecontrol.failures) == 1
 
+    def test_collection_hooks_called_once(self, pytester: pytest.Pytester) -> None:
+        log_file = pytester.path / "hooks.log"
+        pytester.makeconftest(
+            textwrap.dedent(
+                f"""
+                import json
+                from pathlib import Path
+
+                LOG_FILE = Path({str(log_file)!r})
+
+                def _record(name, nodeids):
+                    with LOG_FILE.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps([name, nodeids]) + "\\n")
+
+                def pytest_collection_modifyitems(items):
+                    _record("modifyitems", [item.nodeid for item in items])
+
+                def pytest_collection_finish(session):
+                    _record("finish", [item.nodeid for item in session.items])
+                """
+            )
+        )
+        p = pytester.makepyfile(
+            textwrap.dedent(
+                """
+                def test_fail():
+                    assert 0
+
+                def test_pass():
+                    assert 1
+                """
+            )
+        )
+        config = pytester.parseconfig(p)
+        remotecontrol = RemoteControl(config)
+
+        # Initial run collects all tests.
+        remotecontrol.loop_once()
+        assert len(remotecontrol.failures) == 1
+        assert log_file.read_text(encoding="utf-8").splitlines() == [
+            f'["modifyitems", ["{p.name}::test_fail", "{p.name}::test_pass"]]',
+            f'["finish", ["{p.name}::test_fail", "{p.name}::test_pass"]]',
+        ]
+
+        # Subsequent run with valid failure trail collects only the failing test.
+        log_file.unlink()
+        remotecontrol.loop_once()
+        assert len(remotecontrol.failures) == 1
+        assert log_file.read_text(encoding="utf-8").splitlines() == [
+            f'["modifyitems", ["{p.name}::test_fail"]]',
+            f'["finish", ["{p.name}::test_fail"]]',
+        ]
+
+        # Stale trail triggers UsageError and falls back to full collection without
+        # invoking pytest_collection_finish for the failed trail attempt.
+        log_file.unlink()
+        p.write_text(
+            textwrap.dedent(
+                """
+                def test_renamed():
+                    assert 0
+                """
+            )
+        )
+        removepyc(p)
+        remotecontrol.loop_once()
+        assert len(remotecontrol.failures) == 1
+        assert log_file.read_text(encoding="utf-8").splitlines() == [
+            f'["modifyitems", ["{p.name}::test_renamed"]]',
+            f'["finish", ["{p.name}::test_renamed"]]',
+        ]
+
+    def test_collection_finish_called_on_non_usage_error(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from xdist.looponfail import WorkerFailSession
+
+        p = pytester.makepyfile("def test_one(): pass\n")
+        config = pytester.parseconfig(p)
+        finish_calls: list[list[str]] = []
+
+        class RecorderPlugin:
+            def pytest_collection_finish(self, session: pytest.Session) -> None:
+                finish_calls.append([item.nodeid for item in session.items])
+
+        config.pluginmanager.register(RecorderPlugin())
+        session = pytest.Session.from_config(config)
+
+        class DummyChannel:
+            pass
+
+        worker = WorkerFailSession(config, DummyChannel())  # type: ignore[arg-type]
+        worker.current_command = [f"{p.name}::test_one"]
+
+        def boom(
+            self: pytest.Session, args: object = None, genitems: bool = True
+        ) -> list[pytest.Item]:
+            self.items = []
+            try:
+                raise RuntimeError("boom")
+            finally:
+                self.config.hook.pytest_collection_finish(session=self)
+
+        monkeypatch.setattr(pytest.Session, "perform_collect", boom)
+        orig_finish = config.hook.pytest_collection_finish
+
+        with pytest.raises(RuntimeError, match="boom"):
+            worker.pytest_collection(session)
+
+        assert finish_calls == [[]]
+        assert config.hook.pytest_collection_finish is orig_finish
+
 
 class TestFunctional:
     def test_fail_to_ok(self, pytester: pytest.Pytester) -> None:
