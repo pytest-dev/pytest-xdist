@@ -1,0 +1,1 @@
+Explain how to check which scheduler the controller uses and why workers report ``dist="no"``.

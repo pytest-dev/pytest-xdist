@@ -159,3 +159,17 @@ The test distribution algorithm is configured with the ``--dist`` command-line o
   or better reuse of fixtures.
 
 * ``--dist no``: The normal pytest execution mode, runs one test at a time (no distribution at all).
+
+Checking which scheduler is active
+----------------------------------
+
+Run pytest with ``-v`` to see the scheduler selected by the controller. For
+example, with the default terminal header enabled::
+
+    $ pytest -v -n 2 --dist=worksteal
+    ...
+    scheduling tests via WorkStealingScheduling
+
+Inside a worker, ``pytestconfig.option.dist`` is ``"no"`` even in this example.
+The controller distributes tests. Each worker runs the tests it receives
+without starting another set of workers.
