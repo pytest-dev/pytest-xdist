@@ -198,6 +198,33 @@ class TestEachScheduling:
         assert sched.tests_finished
         assert not sched.nodes
 
+    def test_replacement_has_no_work_after_last_test_crashes(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = EachScheduling(config)
+        crashed, survivor, replacement = MockNode(), MockNode(), MockNode()
+        collection = ["a.py::test_first", "a.py::test_last"]
+        for node in (crashed, survivor):
+            sched.add_node(node)
+            sched.add_node_collection(node, collection)
+        sched.schedule()
+        sched.mark_test_complete(crashed, 0)
+        assert sched.remove_node(crashed) == "a.py::test_last"
+        assert not sched.tests_finished
+
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+
+        assert replacement.sent == []
+        assert replacement.shutting_down
+        assert survivor.sent == ["ALL"]
+        assert sched.remove_node(replacement) is None
+        sched.mark_test_complete(survivor, 0)
+        sched.mark_test_complete(survivor, 1)
+        assert sched.tests_finished
+
 
 class TestLoadScheduling:
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
