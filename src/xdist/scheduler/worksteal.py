@@ -198,6 +198,10 @@ class WorkStealingScheduling:
 
     def check_schedule(self) -> None:
         """Reschedule tests/perform load balancing."""
+        # During initial collection, empty queues do not mean a worker is idle.
+        if self.collection is None:
+            return
+
         nodes_up = [
             NodePending(node, pending)
             for node, pending in self.node2pending.items()
