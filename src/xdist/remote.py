@@ -405,11 +405,11 @@ def getinfodict() -> WorkerInfo:
     )
 
 
-def setup_config(config: pytest.Config, basetemp: str | None) -> None:
-    config.option.loadgroup = config.getvalue("dist") == "loadgroup"
+def setup_config(config: pytest.Config, basetemp: str | None, dist: str) -> None:
+    config.option.loadgroup = dist == "loadgroup"
     config.option.looponfail = False
     config.option.usepdb = False
-    config.option.dist = "no"
+    config.option.dist = dist
     config.option.distload = False
     config.option.numprocesses = None
     config.option.maxprocesses = None
@@ -435,7 +435,7 @@ if __name__ == "__channelexec__":
 
     config = _prepareconfig(args, None)
 
-    setup_config(config, option_dict.get("basetemp"))
+    setup_config(config, option_dict.get("basetemp"), option_dict["dist"])
     config._parser.prog = os.path.basename(workerinput["mainargv"][0])
     config.workerinput = workerinput  # type: ignore[attr-defined]
     config.workeroutput = {}  # type: ignore[attr-defined]

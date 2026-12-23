@@ -340,7 +340,7 @@ class WorkerController:
         self.gateway._rinfo()
         spec = self.gateway.spec
         args = [str(x) for x in self.config.invocation_params.args or ()]
-        option_dict = {}
+        option_dict = {"dist": self.config.getoption("dist")}
         if not spec.popen or spec.chdir:
             args = make_reltoroot(self.nodemanager.roots, args)
         if spec.popen:

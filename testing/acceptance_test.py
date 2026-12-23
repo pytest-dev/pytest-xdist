@@ -11,6 +11,31 @@ import xdist
 
 
 class TestDistribution:
+    @pytest.mark.parametrize(
+        ("args", "dist"),
+        [
+            (
+                ("--dist=worksteal", "--numprocesses=auto", "--maxprocesses=2"),
+                "worksteal",
+            ),
+            (("-n2",), "load"),
+            (("--dist=worksteal", "--tx=2*popen"), "worksteal"),
+        ],
+    )
+    def test_worker_dist_option(
+        self, pytester: pytest.Pytester, args: tuple[str, ...], dist: str
+    ) -> None:
+        pytester.makepyfile(
+            f"""
+            def test_dist(pytestconfig, worker_id):
+                assert worker_id in ("gw0", "gw1")
+                assert pytestconfig.getoption("dist") == {dist!r}
+            """
+        )
+
+        result = pytester.runpytest(*args)
+        result.assert_outcomes(passed=1)
+
     @pytest.mark.parametrize("dist", ["load", "worksteal"])
     @pytest.mark.parametrize("workers", [1, 2])
     @pytest.mark.parametrize(

@@ -414,8 +414,12 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def _is_distribution_mode(config: pytest.Config) -> bool:
-    """Whether distribution mode is on."""
-    return config.getoption("dist") != "no" and bool(config.getoption("tx"))
+    """Whether this process should distribute tests to workers."""
+    return (
+        not hasattr(config, "workerinput")
+        and config.getoption("dist") != "no"
+        and bool(config.getoption("tx"))
+    )
 
 
 @pytest.hookimpl(tryfirst=True)

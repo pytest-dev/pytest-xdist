@@ -1,0 +1,1 @@
+Preserve the controller's resolved ``--dist`` mode in worker configurations.
