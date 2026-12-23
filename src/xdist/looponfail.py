@@ -206,15 +206,10 @@ class WorkerFailSession:
     def pytest_collection(self, session: pytest.Session) -> bool:
         self.session = session
         self.trails = self.current_command
-        hook = self.session.ihook
         try:
-            items = session.perform_collect(self.trails or None)
+            session.perform_collect(self.trails or None)
         except pytest.UsageError:
-            items = session.perform_collect(None)
-        hook.pytest_collection_modifyitems(
-            session=session, config=session.config, items=items
-        )
-        hook.pytest_collection_finish(session=session)
+            session.perform_collect(None)
         return True
 
     @pytest.hookimpl
