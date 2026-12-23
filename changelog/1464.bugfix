@@ -1,0 +1,1 @@
+Run collection hooks only once per collection when using ``--looponfail``.

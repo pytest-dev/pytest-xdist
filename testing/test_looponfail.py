@@ -112,6 +112,26 @@ class TestStatRecorder:
 
 
 class TestRemoteControl:
+    def test_collection_hooks_once(self, pytester: pytest.Pytester) -> None:
+        pytester.makepyfile("def test_func(): assert False")
+        pytester.makeconftest(
+            """
+            def pytest_collection_modifyitems(items):
+                with open("hooks.txt", "a") as log:
+                    log.write("modify ")
+
+            def pytest_collection_finish(session):
+                with open("hooks.txt", "a") as log:
+                    log.write("finish ")
+            """
+        )
+        control = RemoteControl(pytester.parseconfig())
+        control.loop_once()
+        assert len(control.failures) == 1
+        control.loop_once()
+        hooks = (pytester.path / "hooks.txt").read_text().split()
+        assert hooks == ["modify", "finish"] * 2
+
     def test_nofailures(self, pytester: pytest.Pytester) -> None:
         item = pytester.getitem("def test_func(): pass\n")
         control = RemoteControl(item.config)
