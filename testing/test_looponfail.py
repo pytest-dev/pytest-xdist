@@ -400,3 +400,30 @@ def removepyc(path: Path) -> None:
     c = path.parent / "__pycache__"
     if c.exists():
         shutil.rmtree(c)
+
+
+def test_worker_fail_session_does_not_repeat_collection_hooks():
+    from xdist.looponfail import WorkerFailSession
+
+    calls = []
+
+    class Hook:
+        def pytest_collection_modifyitems(self, **kwargs):
+            calls.append("modifyitems")
+
+        def pytest_collection_finish(self, **kwargs):
+            calls.append("finish")
+
+    class Session:
+        ihook = Hook()
+
+        def perform_collect(self, trails):
+            calls.append("collect")
+            self.ihook.pytest_collection_modifyitems()
+            self.ihook.pytest_collection_finish()
+            return []
+
+    worker = WorkerFailSession.__new__(WorkerFailSession)
+    worker.current_command = None
+    assert worker.pytest_collection(Session())
+    assert calls == ["collect", "modifyitems", "finish"]
