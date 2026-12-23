@@ -649,6 +649,18 @@ class TestLoadScopeScheduling:
 
 
 class TestLoadGroupScheduling:
+    def test_group_named_after_unmarked_test(self, pytester: pytest.Pytester) -> None:
+        sched = LoadGroupScheduling(pytester.parseconfig("--tx=2*popen"))
+        first, second = MockNode(), MockNode()
+        ids = ["a.py::test_one", "a.py::test_two", "a.py::test_three"]
+        for node in (first, second):
+            sched.add_node(node)
+            sched.add_node_collection(node, ids, [ids[2], ids[2], None])
+
+        sched.schedule()
+        assert first.sent == [0, 1]
+        assert second.sent == [2]
+
     def test_unmarked_nodeids_are_not_parsed(self, pytester: pytest.Pytester) -> None:
         sched = LoadGroupScheduling(pytester.parseconfig("--tx=2*popen"))
         first, second = MockNode(), MockNode()

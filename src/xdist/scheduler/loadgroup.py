@@ -68,5 +68,6 @@ class LoadGroupScheduling(LoadScopeScheduling):
         )
 
     def _split_scope(self, nodeid: str) -> str:
-        """Use the worker's group name, or the unmodified node ID for ungrouped tests."""
-        return self._groups.get(nodeid, nodeid)
+        """Keep group names distinct from the node IDs of unmarked tests."""
+        group = self._groups.get(nodeid)
+        return f"group:{group}" if group is not None else f"node:{nodeid}"
