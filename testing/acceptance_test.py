@@ -1170,6 +1170,72 @@ class TestNodeFailure:
             ]
         )
 
+    @pytest.mark.parametrize(
+        ("dist", "not_run"),
+        [
+            ("load", ["test_c"]),
+            ("loadscope", ["test_b", "test_c"]),
+        ],
+    )
+    def test_max_worker_restart_reports_tests_not_run(
+        self, pytester: pytest.Pytester, dist: str, not_run: list[str]
+    ) -> None:
+        f = pytester.makepyfile(
+            """
+            import os
+            def test_a(): os._exit(1)
+            def test_b(): pass
+            def test_c(): pass
+        """
+        )
+        res = pytester.runpytest(f, "-n2", f"--dist={dist}", "--max-worker-restart=0")
+        noun = "1 test was" if len(not_run) == 1 else f"{len(not_run)} tests were"
+        res.stdout.fnmatch_lines(
+            [
+                "* xdist: worker gw* crashed and worker restarting disabled *",
+                f"{noun} not run because no worker was left to run *:",
+                *(f"  *::{name}" for name in not_run),
+            ]
+        )
+
+    @pytest.mark.parametrize(
+        ("args", "shown"),
+        [
+            pytest.param(["-q"], 0, id="quiet"),
+            pytest.param([], 8, id="default"),
+            pytest.param(["-v"], 8, id="verbose"),
+            pytest.param(["-vv"], 12, id="very-verbose"),
+        ],
+    )
+    def test_max_worker_restart_unrun_summary_verbosity(
+        self, pytester: pytest.Pytester, args: list[str], shown: int
+    ) -> None:
+        source = "import os\ndef test_00_crash(): os._exit(1)\n"
+        source += "\n".join(f"def test_{i:02d}(): pass" for i in range(1, 13))
+        path = pytester.makepyfile(test_many=source)
+
+        result = pytester.runpytest(
+            path,
+            "-n1",
+            "--dist=loadscope",
+            "--max-worker-restart=0",
+            "--color=no",
+            *args,
+        )
+
+        assert result.ret == pytest.ExitCode.TESTS_FAILED
+        summary = "12 tests were not run because no worker was left to run them"
+        assert summary + (":" if shown else "") in result.stdout.lines
+        nodeids = [
+            line
+            for line in result.stdout.lines
+            if line.startswith("  test_many.py::test_")
+        ]
+        assert nodeids == [f"  test_many.py::test_{i:02d}" for i in range(1, shown + 1)]
+        assert ("  ... and 4 more, use '-vv' to show all" in result.stdout.lines) == (
+            shown == 8
+        )
+
     def test_disable_restart(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """
