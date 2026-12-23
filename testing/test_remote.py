@@ -14,6 +14,7 @@ import execnet
 import pytest
 
 from xdist.remote import WorkerInteractor
+from xdist.workermanage import Marker
 from xdist.workermanage import NodeManager
 from xdist.workermanage import WorkerController
 
@@ -326,6 +327,8 @@ class TestWorkerInteractor:
         assert "INTERNALERROR> ValueError: unknown event: <nonono>" in out
         ev = worker.popevent()
         assert ev.name == "errordown"
+        worker.slp.process_from_remote(Marker.END)
+        assert worker.events.empty()
 
     def test_steal_work(
         self, worker: WorkerSetup, unserialize_report: UnserializerReport

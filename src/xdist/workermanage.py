@@ -474,7 +474,9 @@ class WorkerController:
             print("!" * 20, excinfo)
             self.config.notify_exception(excinfo)
             self.shutdown()
-            self.notify_inproc("errordown", node=self, error=excinfo)
+            if not self._down:
+                self._down = True
+                self.notify_inproc("errordown", node=self, error=excinfo)
 
 
 def unserialize_warning_message(data: dict[str, Any]) -> warnings.WarningMessage:
