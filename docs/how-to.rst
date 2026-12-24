@@ -40,7 +40,11 @@ Since version 2.0, the following functions are also available in the ``xdist`` m
 
 .. autofunction:: xdist.is_xdist_worker
 .. autofunction:: xdist.is_xdist_controller
-.. autofunction:: xdist.is_xdist_master
+
+.. py:function:: xdist.is_xdist_master(request_or_session: FixtureRequest | Session) -> bool
+
+   Alias for :py:func:`~xdist.is_xdist_controller`.
+
 .. autofunction:: xdist.get_xdist_worker_id
 
 Identifying workers from the system environment
