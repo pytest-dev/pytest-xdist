@@ -512,3 +512,86 @@ class TestDistOptions:
         assert Path("y").resolve() in roots
         assert Path("z").resolve() in roots
         assert pytester.path.joinpath("x") in roots
+
+
+needs_affinity = pytest.mark.skipif(
+    not hasattr(os, "sched_setaffinity"), reason="needs os.sched_setaffinity"
+)
+
+
+@needs_affinity
+class TestCpusPerWorker:
+    @pytest.fixture(autouse=True)
+    def eight_cpus(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            os, "sched_getaffinity", lambda _pid: {8, 9, 10, 11, 12, 13, 14, 15}
+        )
+
+    def test_auto_uses_cpus_per_worker(self, pytester: pytest.Pytester) -> None:
+        from xdist.plugin import pytest_cmdline_main as check_options
+
+        config = pytester.parseconfigure("-nauto", "--cpus-per-worker", "3")
+        check_options(config)
+        assert config.getoption("numprocesses") == 2
+
+    def test_worker_cpus_are_disjoint(self, pytester: pytest.Pytester) -> None:
+        from xdist.plugin import worker_cpus
+
+        config = pytester.parseconfigure("-n2", "--cpus-per-worker", "3")
+        assert worker_cpus(config, 0) == [8, 9, 10]
+        assert worker_cpus(config, 1) == [11, 12, 13]
+        config = pytester.parseconfigure("-n2")
+        assert worker_cpus(config, 0) is None
+
+    def test_only_local_workers_need_cpus(self, pytester: pytest.Pytester) -> None:
+        from xdist.plugin import pytest_cmdline_main as check_options
+
+        config = pytester.parseconfigure(
+            "--tx",
+            "2*socket=192.0.2.1:8888",
+            "--tx",
+            "2*popen",
+            "--dist",
+            "load",
+            "--cpus-per-worker",
+            "4",
+        )
+        check_options(config)  # 2 local workers x 4 CPUs fit into 8
+
+    def test_ignored_without_workers(self, pytester: pytest.Pytester) -> None:
+        from xdist.plugin import pytest_cmdline_main as check_options
+
+        config = pytester.parseconfigure("-n0", "--cpus-per-worker", "99")
+        check_options(config)
+        assert config.getoption("tx") == []
+
+    @pytest.mark.parametrize(
+        ("args", "message"),
+        [
+            (("-n3", "--cpus-per-worker", "3"), "needs 9 CPUs, but only 8"),
+            (("-n2", "--cpus-per-worker", "0"), "must be at least 1"),
+            (
+                ("--tx", "3*popen", "--dist", "load", "--cpus-per-worker", "3"),
+                "3 local workers needs 9 CPUs",
+            ),
+        ],
+    )
+    def test_usage_errors(
+        self, pytester: pytest.Pytester, args: tuple[str, ...], message: str
+    ) -> None:
+        from xdist.plugin import pytest_cmdline_main as check_options
+
+        config = pytester.parseconfigure(*args)
+        with pytest.raises(pytest.UsageError, match=message):
+            check_options(config)
+
+
+def test_cpus_per_worker_unsupported(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from xdist.plugin import pytest_cmdline_main as check_options
+
+    monkeypatch.delattr(os, "sched_setaffinity", raising=False)
+    config = pytester.parseconfigure("-n2", "--cpus-per-worker", "1")
+    with pytest.raises(pytest.UsageError, match="sched_setaffinity"):
+        check_options(config)

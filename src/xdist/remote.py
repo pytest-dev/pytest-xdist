@@ -405,6 +405,25 @@ def getinfodict() -> WorkerInfo:
     )
 
 
+def _pin_process(cpus: list[int]) -> None:
+    """Pin every thread of this process to ``cpus``.
+
+    sched_setaffinity(0) only pins the calling thread; execnet's IO thread
+    is already running, so pin each task listed in /proc as well.
+    """
+    os.sched_setaffinity(0, cpus)
+    try:
+        tids = os.listdir("/proc/self/task")
+    except OSError:
+        return
+    for tid in tids:
+        try:
+            os.sched_setaffinity(int(tid), cpus)
+        except (OSError, ValueError):
+            # The thread may have exited since listing.
+            pass
+
+
 def setup_config(config: pytest.Config, basetemp: str | None) -> None:
     config.option.loadgroup = config.getvalue("dist") == "loadgroup"
     config.option.looponfail = False
@@ -428,6 +447,11 @@ if __name__ == "__channelexec__":
         )
     else:
         sys.path = change_sys_path
+
+    # Pin before pytest loads plugins and conftests, so libraries that size
+    # thread pools from the affinity mask at import time see only our CPUs.
+    if workerinput.get("cpus"):
+        _pin_process(workerinput["cpus"])
 
     os.environ["PYTEST_XDIST_TESTRUNUID"] = workerinput["testrunuid"]
     os.environ["PYTEST_XDIST_WORKER"] = workerinput["workerid"]

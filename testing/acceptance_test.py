@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -1971,3 +1972,49 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest()
     assert result.ret == 0
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "sched_setaffinity") or len(os.sched_getaffinity(0)) < 2,
+    reason="needs os.sched_setaffinity and at least 2 CPUs",
+)
+def test_cpus_per_worker_pins_before_conftest(pytester: pytest.Pytester) -> None:
+    """Workers are pinned before conftests load, and a replacement worker
+    inherits the CPUs of the worker it replaces."""
+    pytester.makeconftest(
+        """
+        import json, os
+        # Recorded at import time, as a library sizing a thread pool would see it.
+        cpus = sorted(os.sched_getaffinity(0))
+        # Every thread of the worker (execnet's IO thread too) has the same mask.
+        threads = {
+            tuple(sorted(os.sched_getaffinity(int(tid))))
+            for tid in os.listdir("/proc/self/task")
+        } if os.path.isdir("/proc/self/task") else {tuple(cpus)}
+        assert threads == {tuple(cpus)}, threads
+        with open("cpus.jsonl", "a") as f:
+            f.write(json.dumps([os.environ.get("PYTEST_XDIST_WORKER"), cpus]) + "\\n")
+        """
+    )
+    pytester.makepyfile(
+        """
+        import os, pathlib
+        import pytest
+
+        @pytest.mark.parametrize("i", range(4))
+        def test_crash_once(i):
+            marker = pathlib.Path("crashed")
+            if os.environ["PYTEST_XDIST_WORKER"] == "gw0" and not marker.exists():
+                marker.touch()
+                os._exit(1)
+        """
+    )
+    result = pytester.runpytest("-n2", "--cpus-per-worker=1", "--max-worker-restart=1")
+    result.stdout.fnmatch_lines(["*replacing crashed worker gw0*"])
+    records = [
+        json.loads(line)
+        for line in (pytester.path / "cpus.jsonl").read_text().splitlines()
+    ]
+    seen = {worker: cpus for worker, cpus in records if worker}
+    first, second = sorted(os.sched_getaffinity(0))[:2]
+    assert seen == {"gw0": [first], "gw1": [second], "gw2": [first]}
