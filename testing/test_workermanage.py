@@ -569,3 +569,33 @@ def test_warning_serialization_tweaked_module() -> None:
     # __module__ cannot be found!
     with pytest.raises(ModuleNotFoundError):
         unserialize_warning_message(data)
+
+
+def test_make_reltoroot_with_relative_path(tmp_path: Path) -> None:
+    """make_reltoroot must resolve relative test-path args against cwd (#971).
+
+    After the py.path.local → pathlib.Path migration, Path(rel) no longer
+    prepended cwd; fspath.relative_to(absolute_root) therefore raised
+    ValueError for any relative argument that *exists* under the root.
+    """
+    root = tmp_path
+    test_dir = root / "tests"
+    test_dir.mkdir()
+    test_file = test_dir / "test_sample.py"
+    test_file.write_text("def test_ok(): pass", encoding="utf-8")
+
+    import os
+
+    orig_cwd = os.getcwd()
+    os.chdir(root)
+    try:
+        result = workermanage.make_reltoroot(
+            [root],
+            ["tests/test_sample.py"],
+        )
+    finally:
+        os.chdir(orig_cwd)
+
+    # Result should be root_name/tests/test_sample.py, not raise ValueError.
+    assert len(result) == 1
+    assert result[0].startswith(root.name + "/")

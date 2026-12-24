@@ -261,7 +261,10 @@ def make_reltoroot(roots: Sequence[Path], args: list[str]) -> list[str]:
     result = []
     for arg in args:
         parts = arg.split(splitcode)
-        fspath = Path(parts[0])
+        # Resolve relative paths against cwd so that relative_to(root) works
+        # when root is an absolute path.  Previously py.path.local() did this
+        # implicitly; plain Path() does not (#971).
+        fspath = Path(parts[0]).resolve()
         try:
             exists = fspath.exists()
         except OSError:
