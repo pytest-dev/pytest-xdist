@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import pathlib
+import importlib.util
 from pathlib import Path
 import shutil
-import tempfile
+import sys
 import textwrap
 import unittest.mock
 
@@ -13,6 +13,34 @@ from xdist.looponfail import RemoteControl
 from xdist.looponfail import StatRecorder
 
 
+CORE_HAS_LOOPONFAIL = importlib.util.find_spec("_pytest.looponfail") is not None
+needs_xdist_looponfail = pytest.mark.skipif(
+    CORE_HAS_LOOPONFAIL, reason="pytest provides --looponfail itself"
+)
+
+
+class TestDeprecation:
+    @needs_xdist_looponfail
+    def test_old_pytest(self, pytester: pytest.Pytester) -> None:
+        pytester.makeini("[pytest]\nlooponfailroots = .")
+        pytester.makepyfile("def test_a(): pass")
+        result = pytester.runpytest()
+        result.assert_outcomes(passed=1)
+        result.stdout.fnmatch_lines(["*pytest 10 provides --looponfail itself*"])
+
+    @pytest.mark.skipif(not CORE_HAS_LOOPONFAIL, reason="needs --looponfail in pytest")
+    def test_new_pytest(self, pytester: pytest.Pytester) -> None:
+        """Only the option without an effect causes a warning."""
+        pytester.makepyfile("def test_a(): pass")
+        result = pytester.runpytest("-n1")
+        result.assert_outcomes(passed=1)
+        result.stdout.no_fnmatch_line("*looponfail*")
+        pytester.makeini("[pytest]\nlooponfailroots = .")
+        result = pytester.runpytest()
+        result.stdout.fnmatch_lines(["*looponfailroots config variable has no effect*"])
+
+
+@needs_xdist_looponfail
 class TestStatRecorder:
     def test_filechange(self, tmp_path: Path) -> None:
         tmp = tmp_path
@@ -111,6 +139,7 @@ class TestStatRecorder:
         assert not ret_values
 
 
+@needs_xdist_looponfail
 class TestRemoteControl:
     def test_nofailures(self, pytester: pytest.Pytester) -> None:
         item = pytester.getitem("def test_func(): pass\n")
@@ -187,25 +216,10 @@ class TestRemoteControl:
     def test_ignore_sys_path_hook_entry(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # Modifying sys.path as seen by the worker process is a bit tricky,
-        # because any changes made in the current process do not carry over.
-        # However, we can leverage the `sitecustomize` behavior to run arbitrary
-        # code when the subprocess interpreter is starting up. We just need to
-        # install our module in the search path, which we can accomplish by
-        # adding a temporary directory to PYTHONPATH.
-        tmpdir = tempfile.TemporaryDirectory()
-        with open(pathlib.Path(tmpdir.name) / "sitecustomize.py", "w") as custom:
-            print(
-                textwrap.dedent(
-                    """
-                    import sys
-                    sys.path.append('dummy.__path_hook__')
-                    """
-                ),
-                file=custom,
-            )
-
-        monkeypatch.setenv("PYTHONPATH", tmpdir.name, prepend=":")
+        """Placeholders of editable installs are kept as they are."""
+        monkeypatch.setattr(
+            "xdist.plugin._sys_path", [*sys.path, "dummy.__path_hook__"]
+        )
 
         item = pytester.getitem(
             textwrap.dedent(
@@ -222,6 +236,7 @@ class TestRemoteControl:
         assert not failures
 
 
+@needs_xdist_looponfail
 class TestLooponFailing:
     def test_looponfail_from_fail_to_ok(self, pytester: pytest.Pytester) -> None:
         modcol = pytester.getmodulecol(
@@ -343,6 +358,52 @@ class TestLooponFailing:
         assert len(remotecontrol.failures) == 1
 
 
+@needs_xdist_looponfail
+class TestReplayInvocation:
+    """The subprocess gets the config of the original invocation (pytest#1743)."""
+
+    def test_early_plugin(self, pytester: pytest.Pytester) -> None:
+        """A ``-p`` plugin takes part in argument parsing and conftest loading.
+
+        It is only importable because ``python -m pytest`` adds the current
+        directory to ``sys.path``, which the subprocess has to replay too (#335).
+        """
+        pytester.makepyfile(
+            earlyplugin="""
+                def pytest_addoption(parser):
+                    parser.addoption("--early")
+
+                def pytest_load_initial_conftests(early_config):
+                    early_config.early_seen = early_config.known_args_namespace.early
+            """,
+            test_early="""
+                def test_early(pytestconfig):
+                    assert pytestconfig.early_seen == "x"
+            """,
+        )
+        child = pytester.spawn(
+            f"{sys.executable} -m pytest -f -p earlyplugin --early=x"
+            " -W error::pytest.PytestAssertRewriteWarning test_early.py",
+            expect_timeout=30.0,
+        )
+        child.expect("1 passed")
+        child.expect("waiting for changes")
+        child.kill(15)
+
+    def test_options_reach_nested_workers(
+        self, pytester: pytest.Pytester, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        """Options are not lost when combined with ``-n`` (#767)."""
+        path = pytester.makepyfile("def test_fail(): assert 0")
+        config = pytester.parseconfigure("-n1", "--tb=line", path)
+        control = RemoteControl(config)
+        control.loop_once()
+        out = capfd.readouterr().out
+        assert "1 failed" in out
+        assert "def test_fail" not in out
+
+
+@needs_xdist_looponfail
 class TestFunctional:
     def test_fail_to_ok(self, pytester: pytest.Pytester) -> None:
         p = pytester.makepyfile(

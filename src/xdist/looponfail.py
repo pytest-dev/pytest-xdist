@@ -5,6 +5,18 @@ NOTE that we try to avoid loading and depending on application modules
 within the controlling process (the one that starts repeatedly test
 processes) otherwise changes to source code can crash
 the controlling process which should best never happen.
+
+pytest 10 provides ``--looponfail`` itself and ignores this plugin. It only stays for
+older versions of pytest, and only gets bug fixes.
+
+Once ``pytest>=10`` is required, remove:
+
+* this module, ``xdist._path``, and the ``xdist.looponfail`` entry point
+* the ``looponfailroots`` option and the deprecation warnings in ``xdist.plugin``
+* ``looponfail`` from the option overrides in ``xdist.workermanage``
+* ``testing/test_looponfail.py``, the ``visit_path`` tests in
+  ``testing/test_workermanage.py`` and the ``--looponfail`` check in
+  ``testing/test_plugin.py``
 """
 
 from __future__ import annotations
@@ -14,7 +26,6 @@ import os
 from pathlib import Path
 import sys
 import time
-from typing import Any
 
 from _pytest._io import TerminalWriter
 import execnet
@@ -87,12 +98,15 @@ class RemoteControl:
     def setup(self) -> None:
         if hasattr(self, "gateway"):
             raise ValueError("already have gateway %r" % self.gateway)
+        from xdist.plugin import _sys_path
+        from xdist.workermanage import invocation_args
+
         self.trace("setting up worker session")
         self.gateway = self.initgateway()
         self.channel = channel = self.gateway.remote_exec(
             init_worker_session,
-            args=self.config.args,
-            option_dict=vars(self.config.option),
+            args=invocation_args(self.config),
+            sys_path=_sys_path,
         )
         remote_outchannel: execnet.Channel = channel.receive()
 
@@ -160,29 +174,21 @@ def repr_pytest_looponfailinfo(
 def init_worker_session(
     channel: "execnet.Channel",  # noqa: UP037
     args: list[str],
-    option_dict: dict[str, "Any"],  # noqa: UP037
+    sys_path: list[str],
 ) -> None:
-    import os
     import sys
 
     outchannel = channel.gateway.newchannel()
     sys.stdout = sys.stderr = outchannel.makefile("w")
     channel.send(outchannel)
-    # prune sys.path to not contain relative paths
-    newpaths = []
-    for p in sys.path:
-        if p:
-            # Ignore path placeholders created for editable installs
-            if not os.path.isabs(p) and not p.endswith(".__path_hook__"):
-                p = os.path.abspath(p)
-            newpaths.append(p)
-    sys.path[:] = newpaths
+    sys.path[:] = sys_path
 
     # fullwidth, hasmarkup = channel.receive()
-    from pytest import Config
+    # Replay the original invocation. xdist itself must not be imported before the
+    # config exists, or pytest warns that it cannot rewrite its assertions.
+    from _pytest.config import _prepareconfig
 
-    config = Config.fromdictargs(option_dict, list(args))
-    config.args = args
+    config = _prepareconfig(args, None)
     from xdist.looponfail import WorkerFailSession
 
     WorkerFailSession(config, channel).main()
