@@ -1,0 +1,3 @@
+Sending tests or a shutdown to a worker that has already finished or whose channel is closed no longer
+aborts the controller with ``OSError: cannot send to <Channel ... closed>``; the worker's own finish or
+crash event decides what happens to its pending tests.
