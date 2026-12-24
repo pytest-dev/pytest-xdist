@@ -4,6 +4,7 @@ from collections.abc import Callable
 from collections.abc import Sequence
 import enum
 import fnmatch
+import itertools
 import os
 from pathlib import Path
 import re
@@ -261,7 +262,8 @@ def make_reltoroot(roots: Sequence[Path], args: list[str]) -> list[str]:
     result = []
     for arg in args:
         parts = arg.split(splitcode)
-        fspath = Path(parts[0])
+        # Roots are absolute; relative args are relative to the cwd (#971).
+        fspath = Path(os.path.abspath(parts[0]))
         try:
             exists = fspath.exists()
         except OSError:
@@ -269,14 +271,10 @@ def make_reltoroot(roots: Sequence[Path], args: list[str]) -> list[str]:
         if not exists:
             result.append(arg)
             continue
-        for root in roots:
-            x: Path | None
-            try:
-                x = fspath.relative_to(root)
-            except ValueError:
-                x = None
-            if x or fspath == root:
-                parts[0] = root.name + "/" + str(x)
+        # Prefer the path as given: a symlink inside a root may point outside of it.
+        for path, root in itertools.product((fspath, fspath.resolve()), roots):
+            if path.is_relative_to(root):
+                parts[0] = f"{root.name}/{path.relative_to(root).as_posix()}"
                 break
         else:
             raise ValueError(f"arg {arg} not relative to an rsync root")
