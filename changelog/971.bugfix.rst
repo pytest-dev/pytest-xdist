@@ -1,0 +1,1 @@
+Fixed `make_reltoroot` treating relative test-path arguments as relative to the rsync root rather than the current working directory, causing `ValueError: arg ... not relative to an rsync root` when specifying tests using relative paths.
