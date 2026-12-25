@@ -1,0 +1,4 @@
+Report the tests that were not run when ``--max-worker-restart`` is exhausted,
+instead of dropping them from the report without a word. Quiet mode shows only
+the count, normal verbosity and ``-v`` show up to eight test ids, and ``-vv``
+shows the full list.

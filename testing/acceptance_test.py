@@ -11,6 +11,52 @@ import xdist
 
 
 class TestDistribution:
+    @pytest.mark.parametrize("dist", ["load", "worksteal"])
+    @pytest.mark.parametrize("workers", [1, 2])
+    @pytest.mark.parametrize(
+        "hook", ["pytest_collection_modifyitems", "pytest_runtestloop"]
+    )
+    def test_worker_usage_error(
+        self, pytester: pytest.Pytester, dist: str, workers: int, hook: str
+    ) -> None:
+        pytester.makepyfile("def test_example(): pass")
+        pytester.makeconftest(
+            f"""
+            import pytest
+
+            @pytest.hookimpl(tryfirst=True)
+            def {hook}(session):
+                if hasattr(session.config, "workerinput"):
+                    raise pytest.UsageError("first usage problem", "second usage problem")
+            """
+        )
+
+        result = pytester.runpytest(f"-n{workers}", f"--dist={dist}")
+
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        result.stderr.fnmatch_lines(
+            ["ERROR: first usage problem", "ERROR: second usage problem"]
+        )
+        assert "INTERNALERROR>" not in result.stdout.str()
+
+    @pytest.mark.skipif(pytest.version_tuple < (9, 2), reason="requires pytest 9.2")
+    @pytest.mark.parametrize("dist", ["load", "worksteal"])
+    @pytest.mark.parametrize("workers", [1, 2])
+    def test_unknown_marker_usage_error(
+        self, pytester: pytest.Pytester, dist: str, workers: int
+    ) -> None:
+        pytester.makepyfile("def test_example(): pass")
+
+        result = pytester.runpytest(
+            f"-n{workers}", f"--dist={dist}", "--strict-markers", "-m", "unknown_marker"
+        )
+
+        assert result.ret == pytest.ExitCode.USAGE_ERROR
+        result.stderr.fnmatch_lines(
+            ["ERROR: Unknown marker(s) in '-m' expression: unknown_marker.*"]
+        )
+        assert "INTERNALERROR>" not in result.stdout.str()
+
     def test_n1_pass(self, pytester: pytest.Pytester) -> None:
         p1 = pytester.makepyfile(
             """
@@ -431,6 +477,41 @@ class TestDistEach:
 
 
 class TestTerminalReporting:
+    @pytest.mark.parametrize("verbosity", ["", "-q", "-v"])
+    def test_no_header(self, pytester: pytest.Pytester, verbosity: str) -> None:
+        pytester.makepyfile(
+            """
+            import pytest
+
+            def test_ok():
+                pass
+
+            def test_skip():
+                pytest.skip("skipped test")
+
+            def test_fail():
+                raise ValueError("test failure")
+        """
+        )
+        args = ["-n1", "--no-header"]
+        if verbosity:
+            args.append(verbosity)
+        result = pytester.runpytest(*args)
+        result.assert_outcomes(passed=1, skipped=1, failed=1)
+        assert result.ret == pytest.ExitCode.TESTS_FAILED
+        out = result.stdout.str()
+        for header in (
+            "created:",
+            "initialized:",
+            "ready:",
+            "collecting:",
+            "1 worker [",
+            "bringing up nodes...",
+            "scheduling tests via",
+        ):
+            assert header not in out
+        assert "ValueError: test failure" in out
+
     @pytest.mark.parametrize("verbosity", ["", "-q", "-v"])
     def test_output_verbosity(self, pytester: pytest.Pytester, verbosity: str) -> None:
         pytester.makepyfile(
@@ -1089,6 +1170,72 @@ class TestNodeFailure:
             ]
         )
 
+    @pytest.mark.parametrize(
+        ("dist", "not_run"),
+        [
+            ("load", ["test_c"]),
+            ("loadscope", ["test_b", "test_c"]),
+        ],
+    )
+    def test_max_worker_restart_reports_tests_not_run(
+        self, pytester: pytest.Pytester, dist: str, not_run: list[str]
+    ) -> None:
+        f = pytester.makepyfile(
+            """
+            import os
+            def test_a(): os._exit(1)
+            def test_b(): pass
+            def test_c(): pass
+        """
+        )
+        res = pytester.runpytest(f, "-n2", f"--dist={dist}", "--max-worker-restart=0")
+        noun = "1 test was" if len(not_run) == 1 else f"{len(not_run)} tests were"
+        res.stdout.fnmatch_lines(
+            [
+                "* xdist: worker gw* crashed and worker restarting disabled *",
+                f"{noun} not run because no worker was left to run *:",
+                *(f"  *::{name}" for name in not_run),
+            ]
+        )
+
+    @pytest.mark.parametrize(
+        ("args", "shown"),
+        [
+            pytest.param(["-q"], 0, id="quiet"),
+            pytest.param([], 8, id="default"),
+            pytest.param(["-v"], 8, id="verbose"),
+            pytest.param(["-vv"], 12, id="very-verbose"),
+        ],
+    )
+    def test_max_worker_restart_unrun_summary_verbosity(
+        self, pytester: pytest.Pytester, args: list[str], shown: int
+    ) -> None:
+        source = "import os\ndef test_00_crash(): os._exit(1)\n"
+        source += "\n".join(f"def test_{i:02d}(): pass" for i in range(1, 13))
+        path = pytester.makepyfile(test_many=source)
+
+        result = pytester.runpytest(
+            path,
+            "-n1",
+            "--dist=loadscope",
+            "--max-worker-restart=0",
+            "--color=no",
+            *args,
+        )
+
+        assert result.ret == pytest.ExitCode.TESTS_FAILED
+        summary = "12 tests were not run because no worker was left to run them"
+        assert summary + (":" if shown else "") in result.stdout.lines
+        nodeids = [
+            line
+            for line in result.stdout.lines
+            if line.startswith("  test_many.py::test_")
+        ]
+        assert nodeids == [f"  test_many.py::test_{i:02d}" for i in range(1, shown + 1)]
+        assert ("  ... and 4 more, use '-vv' to show all" in result.stdout.lines) == (
+            shown == 8
+        )
+
     def test_disable_restart(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """
@@ -1254,6 +1401,17 @@ def test_internal_errors_propagate_to_controller(pytester: pytest.Pytester) -> N
     pytester.makepyfile("def test(): pass")
     result = pytester.runpytest("-n1")
     result.stdout.fnmatch_lines(["*RuntimeError: Some runtime error*"])
+
+
+@pytest.mark.parametrize("dist", ["loadscope", "loadfile", "loadgroup"])
+def test_scope_keeps_duplicate_occurrences(
+    pytester: pytest.Pytester, dist: str
+) -> None:
+    test_file = pytester.makepyfile("def test_selected_occurrence(): pass")
+    result = pytester.runpytest_subprocess(
+        "-n2", f"--dist={dist}", "--keep-duplicates", test_file, test_file
+    )
+    result.assert_outcomes(passed=2)
 
 
 class TestLoadScope:
@@ -1447,6 +1605,35 @@ class TestFileScope:
 
 
 class TestGroupScope:
+    @pytest.mark.parametrize(
+        ("first", "second", "expected_workers"),
+        [
+            ("postgres[15]", "postgres[15]", 1),
+            ("alice@example.org", "bob@example.org", 2),
+        ],
+    )
+    def test_group_names_with_nodeid_delimiters(
+        self, pytester: pytest.Pytester, first: str, second: str, expected_workers: int
+    ) -> None:
+        pytester.makepyfile(
+            test_users=f"""
+                import pytest
+
+                @pytest.mark.xdist_group({first!r})
+                def test_first(): pass
+
+                @pytest.mark.xdist_group({second!r})
+                def test_second(): pass
+            """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        result.assert_outcomes(passed=2)
+        workers = get_workers_and_test_count_by_prefix(
+            "test_users.py::", result.outlines
+        )
+        assert sum(workers.values()) == 2
+        assert len(workers) == expected_workers
+
     def test_by_module(self, pytester: pytest.Pytester) -> None:
         test_file = """
             import pytest
@@ -1594,6 +1781,35 @@ class TestGroupScope:
         a_1 = next(t[2] for t in res if "test_a.py::test_1" in t[2])
         b_1 = next(t[2] for t in res if "test_b.py::test_1" in t[2])
         assert a_1[0] == b_1[0]
+
+    def test_late_deselection(self, pytester: pytest.Pytester) -> None:
+        """Group names match the items left after a late deselection (#1399)."""
+        pytester.makeconftest(
+            """
+            import pytest
+
+            @pytest.hookimpl(trylast=True)
+            def pytest_collection_modifyitems(config, items):
+                deselected = [items.pop(0)]
+                config.hook.pytest_deselected(items=deselected)
+        """
+        )
+        pytester.makepyfile(
+            """
+            import pytest
+
+            @pytest.mark.xdist_group("group")
+            def test_deselected():
+                pytest.fail("should have been deselected")
+
+            @pytest.mark.xdist_group("group")
+            def test_selected():
+                pass
+        """
+        )
+        result = pytester.runpytest("-n2", "--dist=loadgroup", "-v")
+        result.assert_outcomes(passed=1)
+        assert result.ret == 0
 
 
 class TestLocking:
