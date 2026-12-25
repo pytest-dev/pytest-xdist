@@ -1901,6 +1901,8 @@ class TestAPI:
         class FakeOption:
             def __init__(self) -> None:
                 self.dist = "load"
+                self.tx = ["popen"]
+                self.collectonly = False
 
         class FakeConfig:
             def __init__(self) -> None:
@@ -1941,6 +1943,7 @@ class TestAPI:
             (["-n2"], True),
             (["-n0"], False),
             ([], False),
+            (["--dist=load"], False),
             (["-p", "no:xdist"], False),
         ],
     )
@@ -1989,6 +1992,21 @@ class TestAPI:
             result.stdout.fnmatch_lines(
                 [f"{where}: controller={expected_controller} worker_id=master"]
             )
+
+    def test_is_xdist_controller_collect_only(self, pytester: pytest.Pytester) -> None:
+        """Nothing is distributed with --collect-only, so there is no controller."""
+        pytester.makeconftest(
+            """
+            import xdist
+
+            def pytest_sessionstart(session):
+                print(f"controller={xdist.is_xdist_controller(session)}")
+            """
+        )
+        pytester.makepyfile("def test_example(): pass")
+        result = pytester.runpytest("-s", "-n2", "--collect-only")
+        assert result.ret == pytest.ExitCode.OK
+        result.stdout.fnmatch_lines(["controller=False"])
 
 
 def test_collection_crash(pytester: pytest.Pytester) -> None:

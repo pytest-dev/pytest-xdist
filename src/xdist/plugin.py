@@ -483,7 +483,8 @@ def is_xdist_controller(
 
     Note: this method also returns `False` when distribution has not been
     activated at all, including when the xdist plugin is disabled
-    (``-p no:xdist``).
+    (``-p no:xdist``), with ``--collect-only``, or when a distribution mode is
+    selected without any workers.
 
     The result is only reliable from ``pytest_configure`` on: before that,
     xdist has not yet turned ``-n`` into a distribution mode, so this returns
@@ -492,7 +493,12 @@ def is_xdist_controller(
     :param request_or_session: the `pytest` `request`, `session` or `config` object
     """
     config = _get_config(request_or_session)
-    return not is_xdist_worker(config) and getattr(config.option, "dist", "no") != "no"
+    return (
+        not is_xdist_worker(config)
+        and not config.option.collectonly
+        and getattr(config.option, "dist", "no") != "no"
+        and bool(config.option.tx)
+    )
 
 
 # ALIAS: TODO, deprecate (#592)

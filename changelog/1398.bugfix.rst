@@ -1,0 +1,1 @@
+``is_xdist_controller`` now returns ``False`` when no tests are distributed: with ``--collect-only``, or when a distribution mode is selected without any workers.
