@@ -246,13 +246,8 @@ class DSession:
         be serialized, so we go with a poor man's solution of raising an exception
         here ourselves using the formatted message.
         """
-        self._active_nodes.remove(node)
-        try:
-            assert False, formatted_error
-        except AssertionError:
-            excinfo = pytest.ExceptionInfo.from_current()
-            excrepr = excinfo.getrepr()
-            self.config.hook.pytest_internalerror(excrepr=excrepr, excinfo=excinfo)
+        self._active_nodes.discard(node)
+        raise AssertionError(formatted_error)
 
     def worker_errordown(self, node: WorkerController, error: object | None) -> None:
         """Emitted by the WorkerController when a node dies."""

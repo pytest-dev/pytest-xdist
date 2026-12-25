@@ -1,0 +1,2 @@
+Return exit code 3 (``INTERNAL_ERROR``) on the controller when a worker raises an internal error,
+instead of reporting ``INTERNALERROR`` while exiting with code 0.

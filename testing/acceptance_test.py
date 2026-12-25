@@ -1403,6 +1403,21 @@ def test_internal_errors_propagate_to_controller(pytester: pytest.Pytester) -> N
     result.stdout.fnmatch_lines(["*RuntimeError: Some runtime error*"])
 
 
+@pytest.mark.parametrize("workers", [1, 2])
+def test_internal_error_exit_status(pytester: pytest.Pytester, workers: int) -> None:
+    # Internal errors on workers must exit with INTERNAL_ERROR (#1017).
+    pytester.makeconftest(
+        """
+        def pytest_runtest_protocol():
+            raise Exception("asdf")
+        """
+    )
+    pytester.makepyfile("def test_foo(): ...")
+    result = pytester.runpytest(f"-n{workers}")
+    assert any(line.startswith("INTERNALERROR>") for line in result.outlines)
+    assert result.ret == pytest.ExitCode.INTERNAL_ERROR
+
+
 @pytest.mark.parametrize("dist", ["loadscope", "loadfile", "loadgroup"])
 def test_scope_keeps_duplicate_occurrences(
     pytester: pytest.Pytester, dist: str
