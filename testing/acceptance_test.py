@@ -1901,11 +1901,16 @@ class TestAPI:
         class FakeOption:
             def __init__(self) -> None:
                 self.dist = "load"
+                self.tx = ["popen"]
+                self.collectonly = False
 
         class FakeConfig:
             def __init__(self) -> None:
                 self.workerinput = {"workerid": "gw5"}
                 self.option = FakeOption()
+
+            def getoption(self, name: str) -> object:
+                return getattr(self.option, name)
 
         class FakeRequest:
             def __init__(self) -> None:
@@ -1929,6 +1934,35 @@ class TestAPI:
         fake_request.config.option.dist = "no"
         assert not xdist.is_xdist_master(fake_request)
         assert not xdist.is_xdist_controller(fake_request)
+
+    @pytest.mark.parametrize(
+        ("args", "expected_controller"),
+        [
+            (["-n2"], True),
+            (["-n2", "--collect-only"], False),
+            (["--dist=load"], False),
+        ],
+    )
+    def test_is_xdist_controller_with_inactive_distribution(
+        self, pytester: pytest.Pytester, args: list[str], expected_controller: bool
+    ) -> None:
+        pytester.makeconftest(
+            """
+            import xdist
+
+            def pytest_sessionstart(session):
+                if xdist.is_xdist_worker(session):
+                    assert not xdist.is_xdist_controller(session)
+                else:
+                    print(f"xdist controller: {xdist.is_xdist_controller(session)}")
+            """
+        )
+        pytester.makepyfile("def test_example(): pass")
+
+        result = pytester.runpytest("-s", *args)
+
+        assert result.ret == pytest.ExitCode.OK
+        result.stdout.fnmatch_lines([f"xdist controller: {expected_controller}"])
 
     def test_get_xdist_worker_id(self, fake_request: pytest.FixtureRequest) -> None:
         assert xdist.get_xdist_worker_id(fake_request) == "gw5"

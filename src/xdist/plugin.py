@@ -472,13 +472,15 @@ def is_xdist_controller(
     """Return `True` if this is the xdist controller, `False` otherwise.
 
     Note: this method also returns `False` when distribution has not been
-    activated at all.
+    activated at all, including collection-only runs.
 
     :param request_or_session: the `pytest` `request` or `session` object
     """
+    config = request_or_session.config
     return (
         not is_xdist_worker(request_or_session)
-        and request_or_session.config.option.dist != "no"
+        and not config.getoption("collectonly")
+        and _is_distribution_mode(config)
     )
 
 
