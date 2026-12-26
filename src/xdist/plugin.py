@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import sys
@@ -133,11 +134,22 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     return 1
 
 
+def _parse_worker_count(s: str) -> int:
+    message = "worker count must be a non-negative integer"
+    try:
+        count = int(s)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(message) from e
+    if count < 0:
+        raise argparse.ArgumentTypeError(message)
+    return count
+
+
 def parse_numprocesses(s: str) -> int | Literal["auto", "logical"]:
     if s in ("auto", "logical"):
         return s  # type: ignore[return-value]
     elif s is not None:
-        return int(s)
+        return _parse_worker_count(s)
 
 
 def parse_ramp_duration(s: str) -> float:
@@ -191,7 +203,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         dest="maxprocesses",
         metavar="maxprocesses",
         action="store",
-        type=int,
+        type=_parse_worker_count,
         help="Cap the worker count selected by --numprocesses",
     )
     group.addoption(
