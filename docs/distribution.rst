@@ -118,6 +118,27 @@ The test distribution algorithm is configured with the ``--dist`` command-line o
 
   This will make sure ``test1`` and ``TestA::test2`` will run in the same worker.
 
+  A worker can run more than one group. The guarantee is that tests in a
+  group stay together on one worker.
+
+  To assign groups dynamically, add marks in a ``pytest_collection_modifyitems``
+  hook in ``conftest.py``:
+
+  .. code-block:: python
+
+      import pytest
+
+
+      @pytest.hookimpl(tryfirst=True)
+      def pytest_collection_modifyitems(items):
+          for item in items:
+              if item.name.startswith("test_database_"):
+                  item.add_marker(pytest.mark.xdist_group("database"))
+
+  This groups database tests even when they are in different files. Apply the
+  same grouping on every worker. Use marks to specify groups and leave test
+  node IDs unchanged.
+
   .. code-block:: python
 
       @pytest.fixture(
