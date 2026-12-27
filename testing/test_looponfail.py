@@ -213,6 +213,61 @@ class TestRemoteControl:
         control.loop_once()
         assert control.failures
 
+    def test_subdir_invocation_reruns_only_failures(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Invoked from a subdirectory, a rerun must select only the failures (#730).
+
+        Trails are nodeids relative to the rootdir, but the rerun resolves
+        them against the invocation directory; from below the rootdir they
+        resolved to nothing, so the UsageError fallback reran everything.
+        """
+        pytester.path.joinpath("pytest.ini").write_text("[pytest]\n")
+        sub = pytester.mkdir("sub")
+        test_a = sub / "test_a.py"
+        test_a.write_text("def test_fail():\n    assert 0\n")
+        test_b = sub / "test_b.py"
+        test_b.write_text("def test_pass():\n    assert 1\n")
+        monkeypatch.chdir(sub)
+        control = RemoteControl(pytester.parseconfigure())
+        control.loop_once()
+        assert control.failures == ["sub/test_a.py::test_fail"]
+
+        # test_fail passes now, but test_new fails: a rerun of the previous
+        # failures must not collect it.
+        test_a.write_text("def test_fail():\n    assert 1\n")
+        test_b.write_text(
+            "def test_pass():\n    assert 1\ndef test_new():\n    assert 0\n"
+        )
+        removepyc(test_a)
+        removepyc(test_b)
+        control.loop_once()
+        assert not control.failures
+
+    def test_subdir_invocation_reruns_right_file(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A trail must not resolve to a different file of the same shape (#730).
+
+        The rootdir-relative nodeid ``sub/tests/test_run.py::test_x`` resolves
+        against the invocation directory ``sub`` to ``sub/sub/tests/test_run.py``,
+        which exists here and defines a test with the same name.
+        """
+        pytester.path.joinpath("pytest.ini").write_text("[pytest]\n")
+        sub = pytester.mkdir("sub")
+        tests = sub / "tests"
+        tests.mkdir()
+        (tests / "test_run.py").write_text("def test_x():\n    assert 0\n")
+        wrong_tests = sub / "sub" / "tests"
+        wrong_tests.mkdir(parents=True)
+        (wrong_tests / "test_run.py").write_text("def test_x():\n    assert 0\n")
+        monkeypatch.chdir(sub)
+        control = RemoteControl(pytester.parseconfigure("tests/test_run.py::test_x"))
+        control.loop_once()
+        assert control.failures == ["sub/tests/test_run.py::test_x"]
+        control.loop_once()
+        assert control.failures == ["sub/tests/test_run.py::test_x"]
+
     def test_ignore_sys_path_hook_entry(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:

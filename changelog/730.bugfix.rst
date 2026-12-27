@@ -1,0 +1,1 @@
+Fix ``--looponfail`` rerunning all tests instead of only the previously failing ones when pytest is invoked from a subdirectory below the rootdir (where ``pytest.ini`` or ``pyproject.toml`` lives). The rerun now resolves the recorded nodeids against the rootdir, so it also no longer collects a same-named test file at the wrong path.

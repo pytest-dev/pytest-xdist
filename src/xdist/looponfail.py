@@ -211,7 +211,11 @@ class WorkerFailSession:
     @pytest.hookimpl
     def pytest_collection(self, session: pytest.Session) -> bool:
         self.session = session
-        self.trails = self.current_command
+        # Trails are nodeids, whose path part is relative to the rootdir, but
+        # perform_collect() resolves relative arguments against the invocation
+        # directory.  Anchor them at the rootdir so that a rerun selects the
+        # same tests when pytest was invoked from a subdirectory (#730).
+        self.trails = [self._anchor_at_rootdir(trail) for trail in self.current_command]
         hook = self.session.ihook
         try:
             items = session.perform_collect(self.trails or None)
@@ -222,6 +226,19 @@ class WorkerFailSession:
         )
         hook.pytest_collection_finish(session=session)
         return True
+
+    def _anchor_at_rootdir(self, trail: str) -> str:
+        """Return ``trail`` with its path part anchored absolutely at the rootdir.
+
+        Nodeid path parts are relative to the rootdir, while
+        ``Session.perform_collect()`` resolves relative paths against the
+        invocation directory, which differs when pytest is invoked from a
+        subdirectory of the project.
+        """
+        path, sep, rest = trail.partition("::")
+        if not path or Path(path).is_absolute():
+            return trail
+        return str(self.config.rootpath / path) + sep + rest
 
     @pytest.hookimpl
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
