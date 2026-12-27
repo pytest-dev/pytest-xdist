@@ -225,6 +225,33 @@ class TestEachScheduling:
         sched.mark_test_complete(survivor, 1)
         assert sched.tests_finished
 
+    def test_replacement_can_be_replaced_again(self, pytester: pytest.Pytester) -> None:
+        config = pytester.parseconfig("--tx=popen")
+        sched = EachScheduling(config)
+        initial, replacement, final = MockNode(), MockNode(), MockNode()
+        collection = ["a.py::test_a", "a.py::test_b", "a.py::test_c", "a.py::test_d"]
+        for node in (initial, replacement, final):
+            node.gateway.spec = execnet.XSpec("popen")
+
+        sched.add_node(initial)
+        sched.add_node_collection(initial, collection)
+        sched.schedule()
+        assert sched.remove_node(initial) == collection[0]
+
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+        assert replacement.sent == [1, 2, 3]
+        sched.mark_test_complete(replacement, 1)
+        assert sched.remove_node(replacement) == collection[2]
+
+        sched.add_node(final)
+        sched.add_node_collection(final, collection)
+        sched.schedule()
+        assert final.sent == [3]
+        sched.mark_test_complete(final, 3)
+        assert sched.tests_finished
+
 
 class TestLoadScheduling:
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
