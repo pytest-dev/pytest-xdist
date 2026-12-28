@@ -435,10 +435,11 @@ def pytest_cmdline_main(config: pytest.Config) -> None:
     if config.option.numprocesses:
         if config.option.dist == "no":
             config.option.dist = "load"
-        numprocesses = config.option.numprocesses
         if config.option.maxprocesses:
-            numprocesses = min(numprocesses, config.option.maxprocesses)
-        config.option.tx = ["popen"] * numprocesses
+            config.option.numprocesses = min(
+                config.option.numprocesses, config.option.maxprocesses
+            )
+        config.option.tx = ["popen"] * config.option.numprocesses
 
     if config.option.numprocesses == 0:
         config.option.dist = "no"

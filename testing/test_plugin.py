@@ -94,6 +94,22 @@ def test_dist_options(pytester: pytest.Pytester) -> None:
     assert config.option.tx == []
 
 
+@pytest.mark.parametrize("workers", ["8", "auto", "logical"])
+def test_worker_restart_limit_uses_capped_count(
+    pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch, workers: str
+) -> None:
+    from xdist.dsession import get_default_max_worker_restart
+    from xdist.plugin import pytest_cmdline_main as check_options
+
+    monkeypatch.setenv("PYTEST_XDIST_AUTO_NUM_WORKERS", "8")
+    config = pytester.parseconfigure("-n", workers, "--maxprocesses=2")
+    check_options(config)
+
+    assert config.option.numprocesses == 2
+    assert config.option.tx == ["popen", "popen"]
+    assert get_default_max_worker_restart(config) == 8
+
+
 def test_auto_detect_cpus(
     pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
 ) -> None:
