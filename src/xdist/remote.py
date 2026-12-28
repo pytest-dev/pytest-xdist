@@ -108,6 +108,16 @@ class TestQueue:
                     self._has_items_event.clear()
 
 
+class ControllerCache:
+    """The controller's cache values, for constructing pytest's cache plugins."""
+
+    def __init__(self, values: dict[str, Any]) -> None:
+        self._values = values
+
+    def get(self, key: str, default: Any) -> Any:
+        return self._values.get(key, default)
+
+
 class WorkerInteractor:
     def __init__(self, config: pytest.Config, channel: execnet.Channel) -> None:
         self.config = config
@@ -125,6 +135,31 @@ class WorkerInteractor:
     def sendevent(self, name: str, **kwargs: object) -> None:
         self.log("sending", name, kwargs)
         self.channel.send((name, kwargs))
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_configure(self, config: pytest.Config) -> None:
+        """Make --lf, --ff and --nf select by the controller's cache.
+
+        Workers may have a cache of their own (other directory or host), which is
+        never updated by distributed runs. pytest reads the cache when it creates
+        these plugins, so create them again on top of the controller's values.
+        """
+        values = config.workerinput.get("controllercache")  # type: ignore[attr-defined]
+        if values is None or not hasattr(config, "cache"):
+            return
+        worker_cache = config.cache
+        config.cache = ControllerCache(values)  # type: ignore[assignment]
+        try:
+            for name in ("lfplugin-collwrapper", "lfplugin", "nfplugin"):
+                plugin = config.pluginmanager.getplugin(name)
+                if plugin is None:
+                    continue
+                config.pluginmanager.unregister(plugin)
+                # LFPlugin registers its collection wrapper itself.
+                if name != "lfplugin-collwrapper":
+                    config.pluginmanager.register(type(plugin)(config), name)
+        finally:
+            config.cache = worker_cache
 
     @pytest.hookimpl
     def pytest_internalerror(self, excrepr: object) -> None:
@@ -175,6 +210,9 @@ class WorkerInteractor:
         elif name == "runtests_all":
             for i in range(len(self.session.items)):
                 self.torun.put(i)
+        elif name == "reorder":
+            items = self.session.items
+            items[:] = [items[i] for i in kwargs["indices"]]
         elif name == "shutdown":
             self.torun.put(Marker.SHUTDOWN)
         elif name == "steal":
