@@ -1,0 +1,1 @@
+The default ``--max-worker-restart`` limit is now four times the number of workers actually started. Previously it ignored ``--maxprocesses``, and with ``--tx`` crashing workers were restarted without limit.
