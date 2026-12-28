@@ -1,0 +1,1 @@
+Fix an ``INTERNALERROR`` (``OSError: cannot send``) when tests were rescheduled to a worker that had just died and whose exit was not processed yet.
