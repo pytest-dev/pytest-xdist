@@ -284,6 +284,21 @@ def make_reltoroot(roots: Sequence[Path], args: list[str]) -> list[str]:
     return result
 
 
+def invocation_args(config: pytest.Config) -> list[str]:
+    """Return the arguments a subprocess needs to replay the invocation of ``config``.
+
+    Plugins given by name to ``pytest.main()`` are turned into ``-p`` options.
+    Plugin objects cannot be sent to another process.
+    """
+    params = config.invocation_params
+    args: list[str] = []
+    for plugin in params.plugins or ():
+        if isinstance(plugin, str):
+            args += ["-p", plugin]
+    args += [str(x) for x in params.args or ()]
+    return args
+
+
 class Marker(enum.Enum):
     END = -1
 
@@ -339,15 +354,25 @@ class WorkerController:
         # main_thread_only execmodel if the rinfo has not been cached.
         self.gateway._rinfo()
         spec = self.gateway.spec
-        args = [str(x) for x in self.config.invocation_params.args or ()]
-        option_dict = {}
+        args = invocation_args(self.config)
+        # A worker runs its tests in-process, whatever the controller was told.
+        option_overrides: dict[str, Any] = {
+            "loadgroup": self.config.getvalue("dist") == "loadgroup",
+            "looponfail": False,
+            "usepdb": False,
+            "dist": "no",
+            "distload": False,
+            "numprocesses": None,
+            "maxprocesses": None,
+            "basetemp": None,
+        }
         if not spec.popen or spec.chdir:
             args = make_reltoroot(self.nodemanager.roots, args)
         if spec.popen:
             name = "popen-%s" % self.gateway.id
             if hasattr(self.config, "_tmp_path_factory"):
                 basetemp = self.config._tmp_path_factory.getbasetemp()
-                option_dict["basetemp"] = str(basetemp / name)
+                option_overrides["basetemp"] = str(basetemp / name)
         self.config.hook.pytest_configure_node(node=self)
 
         remote_module = self.config.hook.pytest_xdist_getremotemodule()
@@ -355,7 +380,7 @@ class WorkerController:
         # change sys.path only for remote workers
         # restore sys.path from a frozen copy for local workers
         change_sys_path = _sys_path if self.gateway.spec.popen else None
-        self.channel.send((self.workerinput, args, option_dict, change_sys_path))
+        self.channel.send((self.workerinput, args, option_overrides, change_sys_path))
 
         # putevent is only None in a test.
         if self.putevent:  # type: ignore[truthy-function]

@@ -398,10 +398,21 @@ def pytest_configure(config: pytest.Config) -> None:
             tr.showfspath = False
 
     # Deprecation warnings for deprecated command-line/configuration options.
-    if config.getoption("looponfail", None) or config.getini("looponfailroots"):
+    # See xdist.looponfail for the removal plan.
+    if config.pluginmanager.hasplugin("looponfail"):
+        if config.getini("looponfailroots"):
+            warning = DeprecationWarning(
+                "The looponfailroots config variable has no effect, because this version of pytest "
+                "provides --looponfail itself.\n"
+                "Remove it from the configuration."
+            )
+            config.issue_config_time_warning(warning, 2)
+    elif config.getoption("looponfail", None) or config.getini("looponfailroots"):
         warning = DeprecationWarning(
-            "The --looponfail command line argument and looponfailroots config variable are deprecated.\n"
-            "The loop-on-fail feature will be removed in pytest-xdist 4.0."
+            "The --looponfail command line argument and looponfailroots config variable "
+            "of pytest-xdist are deprecated.\n"
+            "pytest 10 provides --looponfail itself. The version in pytest-xdist will be removed "
+            "once pytest 10 is the oldest supported version."
         )
         config.issue_config_time_warning(warning, 2)
 

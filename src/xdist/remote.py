@@ -405,20 +405,9 @@ def getinfodict() -> WorkerInfo:
     )
 
 
-def setup_config(config: pytest.Config, basetemp: str | None) -> None:
-    config.option.loadgroup = config.getvalue("dist") == "loadgroup"
-    config.option.looponfail = False
-    config.option.usepdb = False
-    config.option.dist = "no"
-    config.option.distload = False
-    config.option.numprocesses = None
-    config.option.maxprocesses = None
-    config.option.basetemp = basetemp
-
-
 if __name__ == "__channelexec__":
     channel: execnet.Channel = channel  # type: ignore[name-defined] # noqa: F821, PLW0127
-    workerinput, args, option_dict, change_sys_path = channel.receive()  # type: ignore[name-defined]
+    workerinput, args, option_overrides, change_sys_path = channel.receive()  # type: ignore[name-defined]
 
     if change_sys_path is None:
         importpath = os.getcwd()
@@ -434,8 +423,7 @@ if __name__ == "__channelexec__":
     os.environ["PYTEST_XDIST_WORKER_COUNT"] = str(workerinput["workercount"])
 
     config = _prepareconfig(args, None)
-
-    setup_config(config, option_dict.get("basetemp"))
+    vars(config.option).update(option_overrides)
     config._parser.prog = os.path.basename(workerinput["mainargv"][0])
     config.workerinput = workerinput  # type: ignore[attr-defined]
     config.workeroutput = {}  # type: ignore[attr-defined]
