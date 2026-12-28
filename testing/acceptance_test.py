@@ -1134,6 +1134,27 @@ class TestNodeFailure:
             ]
         )
 
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ("-n2",),
+            ("-n8", "--maxprocesses=2"),
+            ("--dist=load", "--tx=2*popen"),
+        ],
+    )
+    def test_max_worker_restart_default(
+        self, pytester: pytest.Pytester, args: tuple[str, ...]
+    ) -> None:
+        """The default limit is four times the number of workers started."""
+        f = pytester.makepyfile(
+            """
+            import os
+            os._exit(1)
+        """
+        )
+        res = pytester.runpytest_subprocess(f, *args, timeout=60)
+        res.stdout.fnmatch_lines(["* xdist: maximum crashed workers reached: 8 *"])
+
     def test_max_worker_restart_tests_queued(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """

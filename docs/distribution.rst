@@ -70,7 +70,8 @@ Parallelization can be configured further with these options:
   directly with ``--tx`` instead of ``-n`` are unaffected.
 
 * ``--max-worker-restart``: maximum number of workers that can be restarted
-  when crashed (set to zero to disable this feature).
+  when crashed (set to zero to disable this feature). The default is four times
+  the number of workers started.
 
 * ``--ramp=DURATION``: gradually start worker test execution over a duration.
   Workers still start and collect tests normally, but each worker waits before

@@ -12,7 +12,6 @@ import execnet
 import pytest
 
 from xdist.dsession import DSession
-from xdist.dsession import get_default_max_worker_restart
 from xdist.dsession import get_workers_status_line
 from xdist.dsession import TerminalDistReporter
 from xdist.dsession import WorkerStatus
@@ -895,26 +894,6 @@ def test_report_collection_diff_equal() -> None:
     """Test reporting of equal collections."""
     from_collection = to_collection = ["aaa", "bbb", "ccc"]
     assert report_collection_diff(from_collection, to_collection, "1", "2") is None
-
-
-def test_default_max_worker_restart() -> None:
-    class MockConfig:
-        class option:
-            maxworkerrestart: str | None = None
-            numprocesses: int = 0
-
-    config = cast(pytest.Config, MockConfig)
-
-    assert get_default_max_worker_restart(config) is None
-
-    config.option.numprocesses = 2
-    assert get_default_max_worker_restart(config) == 8
-
-    config.option.maxworkerrestart = "1"
-    assert get_default_max_worker_restart(config) == 1
-
-    config.option.maxworkerrestart = "0"
-    assert get_default_max_worker_restart(config) == 0
 
 
 def test_report_collection_diff_different() -> None:
