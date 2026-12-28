@@ -53,6 +53,17 @@ class NodeManager:
     ) -> None:
         self.config = config
         self.trace = self.config.trace.get("nodemanager")
+        # Workers may have separate caches. Use one snapshot for the whole
+        # run, including workers started after a crash.
+        lfplugin = config.pluginmanager.getplugin("lfplugin")
+        self._lastfailed = None
+        if lfplugin is not None and lfplugin.active:
+            self._lastfailed = {
+                "nodeids": tuple(str(nodeid) for nodeid in lfplugin.lastfailed),
+                "lf": config.option.lf,
+                "failedfirst": config.option.failedfirst,
+                "last_failed_no_failures": config.option.last_failed_no_failures,
+            }
         self.testrunuid = self.config.getoption("testrunuid")
         if self.testrunuid is None:
             self.testrunuid = uuid.uuid4().hex
@@ -111,6 +122,8 @@ class NodeManager:
         self.config.hook.pytest_xdist_newgateway(gateway=gw)
         self.rsync_roots(gw)
         node = WorkerController(self, gw, self.config, putevent, worker_index)
+        if self._lastfailed is not None:
+            node.workerinput["lastfailed"] = self._lastfailed
         # Keep the node alive.
         gw.node = node  # type: ignore[attr-defined]
         node.setup()

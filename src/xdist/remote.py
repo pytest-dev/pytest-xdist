@@ -114,6 +114,14 @@ class WorkerInteractor:
         workerinput: dict[str, Any] = config.workerinput  # type: ignore[attr-defined]
         self.workerid = workerinput.get("workerid", "?")
         self.testrunuid = workerinput["testrunuid"]
+        self._lastfailed: tuple[str, ...] | None = None
+        if "lastfailed" in workerinput:
+            # addopts in the controller's config file may be absent here.
+            selection = workerinput["lastfailed"]
+            self._lastfailed = selection["nodeids"]
+            config.option.lf = selection["lf"]
+            config.option.failedfirst = selection["failedfirst"]
+            config.option.last_failed_no_failures = selection["last_failed_no_failures"]
         self.rampdelay = float(workerinput.get("rampdelay", 0.0))
         self._ramp_sleep_done = False
         self.log = Producer(f"worker-{self.workerid}", enabled=config.option.debug)
@@ -125,6 +133,27 @@ class WorkerInteractor:
     def sendevent(self, name: str, **kwargs: object) -> None:
         self.log("sending", name, kwargs)
         self.channel.send((name, kwargs))
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_configure(self, config: pytest.Config) -> None:
+        if self._lastfailed is None:
+            return
+        lfplugin = config.pluginmanager.getplugin("lfplugin")
+        if lfplugin is None:
+            return
+
+        # pytest has read the worker's local cache. Replace its in-memory
+        # selection and resolve the paths relative to this worker's root.
+        if pytest.version_tuple >= (9, 2):
+            from _pytest.nodeid import NodeId
+
+            lfplugin.lastfailed = dict.fromkeys(
+                map(NodeId.parse, self._lastfailed), True
+            )
+        else:
+            lfplugin.lastfailed = dict.fromkeys(self._lastfailed, True)
+        if config.getoption("lf"):
+            lfplugin._last_failed_paths = lfplugin.get_last_failed_paths()
 
     @pytest.hookimpl
     def pytest_internalerror(self, excrepr: object) -> None:

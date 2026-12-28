@@ -341,6 +341,49 @@ class TestDistribution:
         result.stderr.fnmatch_lines(["--foobar=123 active! *"])
         assert dest.joinpath(subdir.name).is_dir()
 
+    @pytest.mark.parametrize(
+        "option, expected",
+        [
+            ("--lf", ["test_sample.py::test_b"]),
+            ("--ff", ["test_sample.py::test_b", "test_sample.py::test_a"]),
+            ("--lf --lfnf=none", []),
+        ],
+    )
+    def test_last_failed_with_separate_worker_caches(
+        self, pytester: pytest.Pytester, option: str, expected: list[str]
+    ) -> None:
+        ini = pytester.makeini(
+            f"[pytest]\ncache_dir = .pytest_cache\naddopts = {option}"
+        )
+        tests = pytester.makepyfile(
+            test_sample="def test_a(): pass\ndef test_b(): pass"
+        )
+        if expected:
+            cache = pytester.parseconfigure().cache
+            assert cache is not None
+            cache.set("cache/lastfailed", {"test_sample.py::test_b": True})
+
+        # The second worker has a separate checkout. Its cache still lists test_a.
+        dest = pytester.mkdir(".other")
+        shutil.copy(tests, dest)
+        (dest / ini.name).write_text("[pytest]\ncache_dir = .pytest_cache\n")
+        other_cache = pytester.parseconfigure(
+            "-o", f"cache_dir={dest}/.pytest_cache"
+        ).cache
+        assert other_cache is not None
+        other_cache.set("cache/lastfailed", {"test_sample.py::test_a": True})
+
+        result = pytester.inline_run(
+            "--dist=load", "--tx=popen", f"--tx=popen//chdir={dest}"
+        )
+
+        collections = result.getcalls("pytest_xdist_node_collection_finished")
+        assert [call.ids for call in collections] == [expected, expected]
+        result.assertoutcome(passed=len(expected))
+        assert other_cache.get("cache/lastfailed", {}) == {
+            "test_sample.py::test_a": True
+        }
+
     def test_data_exchange(self, pytester: pytest.Pytester) -> None:
         pytester.makeconftest(
             """

@@ -1,0 +1,2 @@
+Use the controller's previous failures for ``--last-failed`` and ``--failed-first``
+so workers with separate caches collect the same tests in the same order.
