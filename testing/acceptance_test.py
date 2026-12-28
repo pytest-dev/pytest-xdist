@@ -1053,6 +1053,29 @@ class TestNodeFailure:
             ]
         )
 
+    def test_each_repeated_crashes(self, pytester: pytest.Pytester) -> None:
+        f = pytester.makepyfile(
+            """
+            import os
+            def test_a(): os._exit(1)
+            def test_b(): pass
+            def test_c(): os._exit(1)
+            def test_d(): pass
+        """
+        )
+        res = pytester.runpytest_subprocess(
+            f, "--dist=each", "--tx=popen", "--max-worker-restart=3", timeout=30
+        )
+        assert res.ret == pytest.ExitCode.TESTS_FAILED
+        res.assert_outcomes(failed=2, passed=2)
+        res.stdout.fnmatch_lines(
+            [
+                "*crashed while running*test_a*",
+                "*crashed while running*test_c*",
+            ]
+        )
+        assert "INTERNALERROR" not in res.stdout.str()
+
     @pytest.mark.xfail(reason="#20: xdist race condition on node restart")
     def test_each_multiple(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(

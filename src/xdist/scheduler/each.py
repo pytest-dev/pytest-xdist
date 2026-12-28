@@ -106,6 +106,7 @@ class EachScheduling:
                         self.log(msg)
                         return
                     pending = self._removed2pending.pop(deadnode)
+                    self.node2collection[node] = list(collection)
                     self.node2pending[node] = pending
                     break
 
