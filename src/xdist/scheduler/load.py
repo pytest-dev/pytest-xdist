@@ -147,6 +147,16 @@ class LoadScheduling:
                     self.collection, collection, other_node.gateway.id, node.gateway.id
                 )
                 self.log(msg)
+                if self.config is not None:
+                    rep = pytest.CollectReport(
+                        nodeid=node.gateway.id,
+                        outcome="failed",
+                        longrepr=msg,
+                        result=[],
+                    )
+                    self.config.hook.pytest_collectreport(report=rep)
+                # An unregistered node never gets work, so it would block the session from ending
+                node.shutdown()
                 return
         self.node2collection[node] = list(collection)
 
@@ -187,7 +197,7 @@ class LoadScheduling:
         ``duration`` of the last test is optionally used as a
         heuristic to influence how many tests the node is assigned.
         """
-        if node.shutting_down:
+        if node.shutting_down or node not in self.node2collection:
             return
 
         if self.pending:
@@ -271,17 +281,22 @@ class LoadScheduling:
         if self.maxschedchunk is None:
             self.maxschedchunk = len(self.collection)
 
+        # A replacement for a worker that crashed before scheduling may still be collecting
+        nodes = [node for node in self.nodes if node in self.node2collection]
+        if not nodes:
+            return
+
         # Send a batch of tests to run. If we don't have at least two
         # tests per node, we have to send them all so that we can send
         # shutdown signals and get all nodes working.
-        if len(self.pending) < 2 * len(self.nodes):
+        if len(self.pending) < 2 * len(nodes):
             # Distribute tests round-robin. Try to load all nodes if there are
             # enough tests. The other branch tries sends at least 2 tests
             # to each node - which is suboptimal when you have less than
             # 2 * len(nodes) tests.
-            nodes = cycle(self.nodes)
+            node_cycle = cycle(nodes)
             for _ in range(len(self.pending)):
-                self._send_tests(next(nodes), 1)
+                self._send_tests(next(node_cycle), 1)
         else:
             # Send batches of consecutive tests. By default, pytest sorts tests
             # in order for optimal single-threaded execution, minimizing the
@@ -289,12 +304,12 @@ class LoadScheduling:
             # optimal order for every worker.
 
             # how many items per node do we have about?
-            items_per_node = len(self.collection) // len(self.node2pending)
+            items_per_node = len(self.collection) // len(nodes)
             # take a fraction of tests for initial distribution
             node_chunksize = min(items_per_node // 4, self.maxschedchunk)
             node_chunksize = max(node_chunksize, 2)
             # and initialize each node with a chunk of tests
-            for node in self.nodes:
+            for node in nodes:
                 self._send_tests(node, node_chunksize)
 
         if not self.pending:
