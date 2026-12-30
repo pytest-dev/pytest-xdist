@@ -338,6 +338,16 @@ class DSession:
         self.config.hook.pytest_xdist_node_collection_finished(node=node, ids=ids)
         if not self._collected_ids:
             self._collected_ids = list(ids)
+        elif self.config.getoption("newfirst", False) and ids != self._collected_ids:
+            # --nf sorts by the modification time of the test files, which differs
+            # between checkouts. Give all workers the order of the first one.
+            index = {nodeid: i for i, nodeid in enumerate(ids)}
+            if len(index) == len(ids) and sorted(ids) == sorted(self._collected_ids):
+                order = [index[nodeid] for nodeid in self._collected_ids]
+                node.send_reorder(order)
+                ids = [ids[i] for i in order]
+                if group_names is not None:
+                    group_names = [group_names[i] for i in order]
         # tell session which items were effectively collected otherwise
         # the controller node will finish the session with EXIT_NOTESTSCOLLECTED
         assert self._session is not None

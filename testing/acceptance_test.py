@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import os
+from pathlib import Path
 import re
 import shutil
 from typing import cast
@@ -340,6 +342,112 @@ class TestDistribution:
         )
         result.stderr.fnmatch_lines(["--foobar=123 active! *"])
         assert dest.joinpath(subdir.name).is_dir()
+
+    @pytest.fixture
+    def checkouts(self, pytester: pytest.Pytester) -> list[Path]:
+        """The controller's directory and two others for workers to run in."""
+        paths = [pytester.path, pytester.path / ".wd1", pytester.path / ".wd2"]
+        for path in paths:
+            path.mkdir(exist_ok=True)
+            (path / "pytest.ini").write_text("[pytest]\ncache_dir = .pytest_cache\n")
+            for name in ("one", "two"):
+                test_file = path / f"test_{name}.py"
+                test_file.write_text("def test_a(): pass\ndef test_b(): pass\n")
+                os.utime(test_file, (1000, 1000))
+        return paths
+
+    def write_cache(self, checkout: Path, key: str, value: object) -> Path:
+        path = checkout / ".pytest_cache/v/cache" / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+        return path
+
+    def collect_in_checkouts(
+        self, pytester: pytest.Pytester, checkouts: list[Path], *args: str
+    ) -> tuple[pytest.HookRecorder, list[list[str]]]:
+        tx = [f"--tx=popen//chdir={path}" for path in checkouts[1:]]
+        result = pytester.inline_run("--dist=load", *tx, *args)
+        calls = result.getcalls("pytest_xdist_node_collection_finished")
+        return result, [list(call.ids) for call in calls]
+
+    @pytest.mark.parametrize(
+        "args, expected",
+        [
+            (["--lf"], ["test_two.py::test_b"]),
+            (
+                ["--ff"],
+                [
+                    "test_two.py::test_b",
+                    "test_one.py::test_a",
+                    "test_one.py::test_b",
+                    "test_two.py::test_a",
+                ],
+            ),
+        ],
+        ids=["lf", "ff"],
+    )
+    def test_last_failed_uses_controller_cache(
+        self,
+        pytester: pytest.Pytester,
+        checkouts: list[Path],
+        args: list[str],
+        expected: list[str],
+    ) -> None:
+        """The workers' own caches are neither used nor changed (#252, #326)."""
+        controller, _, stale = checkouts
+        self.write_cache(controller, "lastfailed", {"test_two.py::test_b": True})
+        stale_values = {"test_one.py::test_a": True}
+        stale_cache = self.write_cache(stale, "lastfailed", stale_values)
+
+        result, collected = self.collect_in_checkouts(pytester, checkouts, *args)
+
+        assert collected == [expected, expected]
+        result.assertoutcome(passed=len(expected))
+        assert json.loads(stale_cache.read_text()) == stale_values
+
+    def test_last_failed_ignores_worker_failures_without_controller_failures(
+        self, pytester: pytest.Pytester, checkouts: list[Path]
+    ) -> None:
+        self.write_cache(checkouts[2], "lastfailed", {"test_one.py::test_a": True})
+
+        result, collected = self.collect_in_checkouts(
+            pytester, checkouts, "--lf", "--lfnf=none"
+        )
+
+        assert collected == [[], []]
+        result.assertoutcome()
+
+    def test_new_first_uses_controller_cache(
+        self, pytester: pytest.Pytester, checkouts: list[Path]
+    ) -> None:
+        controller, _, stale = checkouts
+        known = ["test_one.py::test_a", "test_one.py::test_b"]
+        self.write_cache(controller, "nodeids", known)
+        self.write_cache(
+            stale, "nodeids", ["test_two.py::test_a", "test_two.py::test_b"]
+        )
+
+        result, collected = self.collect_in_checkouts(pytester, checkouts, "--nf")
+
+        expected = ["test_two.py::test_a", "test_two.py::test_b", *known]
+        assert collected == [expected, expected]
+        result.assertoutcome(passed=4)
+
+    @pytest.mark.parametrize("dist", ["load", "loadgroup", "worksteal"])
+    def test_new_first_with_different_modification_times(
+        self, pytester: pytest.Pytester, checkouts: list[Path], dist: str
+    ) -> None:
+        os.utime(checkouts[1] / "test_one.py", (2000, 2000))
+        os.utime(checkouts[2] / "test_two.py", (2000, 2000))
+
+        result, collected = self.collect_in_checkouts(
+            pytester, checkouts, "--nf", f"--dist={dist}"
+        )
+
+        assert collected[0] != collected[1]
+        passed, _, _ = result.listoutcomes()
+        assert sorted(report.nodeid for report in passed) == sorted(collected[0])
+        result.assertoutcome(passed=4)
 
     def test_data_exchange(self, pytester: pytest.Pytester) -> None:
         pytester.makeconftest(

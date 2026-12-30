@@ -41,6 +41,20 @@ def parse_tx_spec_config(config: pytest.Config) -> list[str]:
     return xspeclist
 
 
+def get_controller_cache_values(config: pytest.Config) -> dict[str, Any] | None:
+    """Return the cache values that --lf, --ff and --nf select tests by, if used."""
+    keys = []
+    if config.getoption("lf", False) or config.getoption("failedfirst", False):
+        keys.append("cache/lastfailed")
+    if config.getoption("newfirst", False):
+        keys.append("cache/nodeids")
+    cache = getattr(config, "cache", None)
+    if not keys or cache is None:
+        return None
+    values = {key: cache.get(key, None) for key in keys}
+    return {key: value for key, value in values.items() if value is not None}
+
+
 class NodeManager:
     EXIT_TIMEOUT = 10
     DEFAULT_IGNORES = [".*", "*.pyc", "*.pyo", "*~"]
@@ -53,6 +67,8 @@ class NodeManager:
     ) -> None:
         self.config = config
         self.trace = self.config.trace.get("nodemanager")
+        # Read once, so replacements for crashed workers select the same tests.
+        self.controllercache = get_controller_cache_values(config)
         self.testrunuid = self.config.getoption("testrunuid")
         if self.testrunuid is None:
             self.testrunuid = uuid.uuid4().hex
@@ -111,6 +127,8 @@ class NodeManager:
         self.config.hook.pytest_xdist_newgateway(gateway=gw)
         self.rsync_roots(gw)
         node = WorkerController(self, gw, self.config, putevent, worker_index)
+        if self.controllercache is not None:
+            node.workerinput["controllercache"] = self.controllercache
         # Keep the node alive.
         gw.node = node  # type: ignore[attr-defined]
         node.setup()
@@ -380,6 +398,10 @@ class WorkerController:
 
     def send_steal(self, indices: Sequence[int]) -> None:
         self.sendcommand("steal", indices=indices)
+
+    def send_reorder(self, indices: Sequence[int]) -> None:
+        """Reorder the collected items, only valid before any test is sent."""
+        self.sendcommand("reorder", indices=indices)
 
     def shutdown(self) -> None:
         if not self._down:

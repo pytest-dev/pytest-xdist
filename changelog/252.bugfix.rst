@@ -1,0 +1,2 @@
+``--last-failed``, ``--failed-first`` and ``--new-first`` now select and order tests by the controller's cache on all workers.
+Previously, workers running in another directory or on another host used a cache of their own, which made them run the wrong tests or abort with "Different tests were collected".
