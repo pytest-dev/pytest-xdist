@@ -1,0 +1,1 @@
+``--dist load`` (the default scheduler) now steals queued tests from busy workers when global pending tests are exhausted, so free workers do not shut down while remaining tests stall behind a slow test.

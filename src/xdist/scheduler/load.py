@@ -69,6 +69,7 @@ class LoadScheduling:
             self.log = log.loadsched
         self.config = config
         self.maxschedchunk = self.config.getoption("maxschedchunk")
+        self.steal_requested_from_node: WorkerController | None = None
 
     @property
     def nodes(self) -> list[WorkerController]:
@@ -91,6 +92,8 @@ class LoadScheduling:
         if not self.collection_is_completed:
             return False
         if self.pending:
+            return False
+        if self.steal_requested_from_node is not None:
             return False
         for pending in self.node2pending.values():
             if len(pending) >= 2:
@@ -187,7 +190,20 @@ class LoadScheduling:
         node: WorkerController,
         indices: Sequence[int],
     ) -> None:
-        raise NotImplementedError()
+        """Node returned some test indices back in response to 'steal' command.
+
+        This is called by ``DSession.worker_unscheduled``.
+        """
+        assert node is self.steal_requested_from_node
+        self.steal_requested_from_node = None
+
+        indices_set = set(indices)
+        self.node2pending[node] = [
+            i for i in self.node2pending[node] if i not in indices_set
+        ]
+        self.pending.extend(indices)
+        for active_node in self.nodes:
+            self.check_schedule(active_node)
 
     def check_schedule(self, node: WorkerController, duration: float = 0) -> None:
         """Maybe schedule new items on the node.
@@ -218,10 +234,39 @@ class LoadScheduling:
                 # keep at least 2 tests pending even if --maxschedchunk=1
                 maxschedchunk = max(2 - len(node_pending), self.maxschedchunk)
                 self._send_tests(node, min(num_send, maxschedchunk))
-        else:
-            node.shutdown()
+        elif len(self.node2pending[node]) < 2:
+            self._try_steal_or_shutdown(node)
 
         self.log("num items waiting for node:", len(self.pending))
+
+    def _try_steal_or_shutdown(self, node: WorkerController) -> None:
+        """Steal queued tests from the busiest node or shut down ``node``."""
+        if self.steal_requested_from_node is not None:
+            return
+
+        nodes_up = [
+            (other_node, pending)
+            for other_node, pending in self.node2pending.items()
+            if not other_node.shutting_down and other_node in self.node2collection
+        ]
+        steal_from = max(nodes_up, key=lambda item: len(item[1]), default=None)
+        if steal_from is None:
+            num_steal = 0
+        else:
+            _, steal_pending = steal_from
+            # Steal half of the test queue - but keep that node running too.
+            # If the node has 2 or less tests queued, stealing will fail anyway.
+            max_steal = max(0, len(steal_pending) - 2)
+            num_steal = min(len(steal_pending) // 2, max_steal)
+
+        if num_steal == 0:
+            node.shutdown()
+            return
+
+        assert steal_from is not None
+        steal_node, steal_pending = steal_from
+        steal_node.send_steal(steal_pending[-num_steal:])
+        self.steal_requested_from_node = steal_node
 
     def remove_node(self, node: WorkerController) -> str | None:
         """Remove a node from the scheduler.
@@ -236,6 +281,10 @@ class LoadScheduling:
         crashed or None if the node has no more pending items.
 
         """
+        # Dead node won't respond to "steal" request
+        if self.steal_requested_from_node is node:
+            self.steal_requested_from_node = None
+
         pending = self.node2pending.pop(node)
         if not pending:
             return None

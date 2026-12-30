@@ -1994,3 +1994,38 @@ def test_dist_in_addopts(pytester: pytest.Pytester) -> None:
     )
     result = pytester.runpytest()
     assert result.ret == 0
+
+
+def test_load_steals_behind_slow_test(pytester: pytest.Pytester) -> None:
+    """Remaining queued tests are stolen by free workers instead of stalling (#339)."""
+    tests = [
+        f"""
+        def test_{i}(worker_id, request):
+            (request.config.rootpath / "worker_{i}").write_text(worker_id)
+        """
+        for i in range(1, 32)
+    ]
+    pytester.makepyfile(
+        """
+        import time
+
+        def test_0(worker_id, request):
+            root = request.config.rootpath
+            (root / "worker_0").write_text(worker_id)
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline:
+                if (root / "worker_31").exists() and (root / "worker_2").exists():
+                    break
+                time.sleep(0.02)
+        """
+        + "\n".join(tests)
+    )
+    result = pytester.runpytest("-n2", "--dist=load")
+    assert result.ret == 0
+    result.stdout.fnmatch_lines(["*32 passed*"])
+    w0 = (pytester.path / "worker_0").read_text()
+    w2 = (pytester.path / "worker_2").read_text()
+    w3 = (pytester.path / "worker_3").read_text()
+    assert w0 != w2
+    assert w0 != w3
+

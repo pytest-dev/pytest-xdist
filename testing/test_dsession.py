@@ -442,6 +442,112 @@ class TestLoadScheduling:
         assert isinstance(rep.longrepr, str)
         assert "Different tests were collected between" in rep.longrepr
 
+    def test_stealing_when_pending_empty(self, pytester: pytest.Pytester) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+        # Initial chunk size is 32 // 2 // 4 = 4
+        assert node1.sent == [0, 1, 2, 3]
+        assert node2.sent == [4, 5, 6, 7]
+        assert sched.pending == list(range(8, 32))
+
+        # node1 finishes all tests while node2 is stuck on test 4
+        idx = 0
+        while idx < len(node1.sent):
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+            if not sched.pending and node2.stolen:
+                break
+
+        # node1 should have stolen [6, 7] from node2 instead of shutting down
+        assert not node1.shutting_down
+        assert node2.stolen == [6, 7]
+        assert sched.steal_requested_from_node == node2
+        assert not sched.tests_finished
+
+        sched.remove_pending_tests_from_node(node2, [6, 7])
+        assert sched.steal_requested_from_node is None
+        assert 6 in node1.sent or 7 in node1.sent
+
+        # Finish remaining tests on node1 and node2
+        while idx < len(node1.sent):
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        sched.mark_test_complete(node2, 4)
+        sched.mark_test_complete(node2, 5)
+        assert sched.tests_finished
+
+    def test_stealing_empty_unscheduled_response(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+
+        # Drain pending via node1 until steal is requested from node2
+        idx = 0
+        while idx < len(node1.sent) and not node2.stolen:
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        assert node2.stolen == [6, 7]
+        # Simulate node2 already running 4 and 5 before steal arrived
+        sched.mark_test_complete(node2, 4)
+        sched.mark_test_complete(node2, 5)
+        sched.remove_pending_tests_from_node(node2, [])
+        assert sched.steal_requested_from_node is None
+        assert node1.shutting_down
+        assert not bool(node2.shutting_down)
+        sched.mark_test_complete(node2, 6)
+        assert node2.shutting_down
+        assert sched.tests_finished
+
+    def test_remove_node_clears_steal_request(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+
+        idx = 0
+        while idx < len(node1.sent) and not node2.stolen:
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        assert sched.steal_requested_from_node == node2
+        crashitem = sched.remove_node(node2)
+        assert crashitem == col[4]
+        assert sched.steal_requested_from_node is None
+        assert not node1.shutting_down
+        assert len(node1.sent) > idx
+
 
 class TestWorkStealingScheduling:
     def test_ideal_case(self, pytester: pytest.Pytester) -> None:
@@ -618,6 +724,112 @@ class TestWorkStealingScheduling:
         rep = collect_hook.reports[0]
         assert isinstance(rep.longrepr, str)
         assert "Different tests were collected between" in rep.longrepr
+
+    def test_stealing_when_pending_empty(self, pytester: pytest.Pytester) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+        # Initial chunk size is 32 // 2 // 4 = 4
+        assert node1.sent == [0, 1, 2, 3]
+        assert node2.sent == [4, 5, 6, 7]
+        assert sched.pending == list(range(8, 32))
+
+        # node1 finishes all tests while node2 is stuck on test 4
+        idx = 0
+        while idx < len(node1.sent):
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+            if not sched.pending and node2.stolen:
+                break
+
+        # node1 should have stolen [6, 7] from node2 instead of shutting down
+        assert not node1.shutting_down
+        assert node2.stolen == [6, 7]
+        assert sched.steal_requested_from_node == node2
+        assert not sched.tests_finished
+
+        sched.remove_pending_tests_from_node(node2, [6, 7])
+        assert sched.steal_requested_from_node is None
+        assert 6 in node1.sent or 7 in node1.sent
+
+        # Finish remaining tests on node1 and node2
+        while idx < len(node1.sent):
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        sched.mark_test_complete(node2, 4)
+        sched.mark_test_complete(node2, 5)
+        assert sched.tests_finished
+
+    def test_stealing_empty_unscheduled_response(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+
+        # Drain pending via node1 until steal is requested from node2
+        idx = 0
+        while idx < len(node1.sent) and not node2.stolen:
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        assert node2.stolen == [6, 7]
+        # Simulate node2 already running 4 and 5 before steal arrived
+        sched.mark_test_complete(node2, 4)
+        sched.mark_test_complete(node2, 5)
+        sched.remove_pending_tests_from_node(node2, [])
+        assert sched.steal_requested_from_node is None
+        assert node1.shutting_down
+        assert not bool(node2.shutting_down)
+        sched.mark_test_complete(node2, 6)
+        assert node2.shutting_down
+        assert sched.tests_finished
+
+    def test_remove_node_clears_steal_request(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = LoadScheduling(config)
+        node1, node2 = MockNode(), MockNode()
+        sched.add_node(node1)
+        sched.add_node(node2)
+        col = [f"test_load.py::test_{i}" for i in range(32)]
+        sched.add_node_collection(node1, col)
+        sched.add_node_collection(node2, col)
+        sched.schedule()
+
+        idx = 0
+        while idx < len(node1.sent) and not node2.stolen:
+            sent = node1.sent[idx]
+            assert isinstance(sent, int)
+            sched.mark_test_complete(node1, sent)
+            idx += 1
+
+        assert sched.steal_requested_from_node == node2
+        crashitem = sched.remove_node(node2)
+        assert crashitem == col[4]
+        assert sched.steal_requested_from_node is None
+        assert not node1.shutting_down
+        assert len(node1.sent) > idx
 
 
 SchedType = type[LoadScheduling | WorkStealingScheduling]
