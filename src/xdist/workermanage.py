@@ -409,13 +409,14 @@ class WorkerController:
         avoid raising exceptions or doing heavy work.
         """
         try:
+            if self._down:
+                return
             if eventcall is Marker.END:
                 err: object | None = self.channel._getremoteerror()  # type: ignore[no-untyped-call]
-                if not self._down:
-                    if not err or isinstance(err, EOFError):
-                        err = "Not properly terminated"  # lost connection?
-                    self.notify_inproc("errordown", node=self, error=err)
-                    self._down = True
+                if not err or isinstance(err, EOFError):
+                    err = "Not properly terminated"  # lost connection?
+                self._down = True
+                self.notify_inproc("errordown", node=self, error=err)
                 return
             eventname, kwargs = eventcall
             if eventname in ("collectionstart",):
@@ -423,8 +424,8 @@ class WorkerController:
             elif eventname in {"workerready", "internal_error"}:
                 self.notify_inproc(eventname, node=self, **kwargs)
             elif eventname == "workerfinished":
-                self._down = True
                 self.workeroutput = kwargs["workeroutput"]
+                self._down = True
                 self.notify_inproc("workerfinished", node=self)
             elif eventname in ("logstart", "logfinish"):
                 self.notify_inproc(eventname, node=self, **kwargs)
@@ -474,6 +475,7 @@ class WorkerController:
             print("!" * 20, excinfo)
             self.config.notify_exception(excinfo)
             self.shutdown()
+            self._down = True
             self.notify_inproc("errordown", node=self, error=excinfo)
 
 

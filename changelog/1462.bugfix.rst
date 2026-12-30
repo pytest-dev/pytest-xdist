@@ -1,0 +1,1 @@
+Mark the worker controller as down when an exception occurs in ``WorkerController.process_from_remote`` so subsequent remote events and the channel end marker are ignored instead of queueing a duplicate ``errordown`` or crashing scheduling with ``KeyError``.

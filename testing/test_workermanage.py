@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import shutil
 import textwrap
+from typing import Any
 import warnings
 
 import execnet
@@ -569,3 +570,55 @@ def test_warning_serialization_tweaked_module() -> None:
     # __module__ cannot be found!
     with pytest.raises(ModuleNotFoundError):
         unserialize_warning_message(data)
+
+
+def test_process_from_remote_exception_marks_down_and_ignores_subsequent_events(
+    config: pytest.Config,
+) -> None:
+    """An exception in process_from_remote marks the node down so later events and END are ignored (#1462)."""
+    from xdist.workermanage import Marker
+    from xdist.workermanage import WorkerController
+
+    class DummyManager:
+        testrunuid = "testrun"
+        specs = [execnet.XSpec("popen")]
+
+    class DummyGateway:
+        id = "gw0"
+        spec = execnet.XSpec("popen")
+
+    class DummyChannel:
+        def __init__(self) -> None:
+            self.sent: list[object] = []
+
+        def send(self, item: object) -> None:
+            self.sent.append(item)
+
+        def _getremoteerror(self) -> None:
+            return None
+
+    events: list[tuple[str, dict[str, Any]]] = []
+    node = WorkerController(
+        nodemanager=DummyManager(),  # type: ignore[arg-type]
+        gateway=DummyGateway(),  # type: ignore[arg-type]
+        config=config,
+        putevent=events.append,
+    )
+    channel = DummyChannel()
+    node.channel = channel  # type: ignore[assignment]
+
+    node.process_from_remote(("<unknown>", {}))
+
+    assert node._down
+    assert channel.sent == [("shutdown", {})]
+    assert [name for name, _ in events] == ["errordown"]
+
+    # Trailing events already in flight and the channel END marker must be ignored.
+    node.process_from_remote(
+        ("runtest_protocol_complete", {"item_index": 0, "duration": 0.1})
+    )
+    node.process_from_remote(("workerfinished", {"workeroutput": {}}))
+    node.process_from_remote(Marker.END)
+    node.process_from_remote(("<unknown-again>", {}))
+
+    assert [name for name, _ in events] == ["errordown"]
