@@ -2028,4 +2028,3 @@ def test_load_steals_behind_slow_test(pytester: pytest.Pytester) -> None:
     w3 = (pytester.path / "worker_3").read_text()
     assert w0 != w2
     assert w0 != w3
-

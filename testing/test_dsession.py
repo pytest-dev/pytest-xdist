@@ -521,9 +521,7 @@ class TestLoadScheduling:
         assert node2.shutting_down
         assert sched.tests_finished
 
-    def test_remove_node_clears_steal_request(
-        self, pytester: pytest.Pytester
-    ) -> None:
+    def test_remove_node_clears_steal_request(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
         sched = LoadScheduling(config)
         node1, node2 = MockNode(), MockNode()
@@ -804,9 +802,7 @@ class TestWorkStealingScheduling:
         assert node2.shutting_down
         assert sched.tests_finished
 
-    def test_remove_node_clears_steal_request(
-        self, pytester: pytest.Pytester
-    ) -> None:
+    def test_remove_node_clears_steal_request(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
         sched = LoadScheduling(config)
         node1, node2 = MockNode(), MockNode()
