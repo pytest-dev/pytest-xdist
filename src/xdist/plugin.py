@@ -25,7 +25,7 @@ def _auto_num_workers_envvar(config: pytest.Config) -> int | None:
             return int(env_var)
     except ValueError:
         warnings.warn(
-            "PYTEST_XDIST_AUTO_NUM_WORKERS is not a number: {env_var!r}. Ignoring it."
+            f"PYTEST_XDIST_AUTO_NUM_WORKERS is not a number: {env_var!r}. Ignoring it."
         )
     return None
 
@@ -47,7 +47,7 @@ def _auto_num_workers_x_option_python_cpu_count(config: pytest.Config) -> int | 
                 return int(x_option)
             except ValueError:
                 warnings.warn(
-                    "-X cpu_count value is not a number: {x_option!r}. Ignoring it."
+                    f"-X cpu_count value is not a number: {x_option!r}. Ignoring it."
                 )
     else:
         env_var = os.environ.get("PYTHON_CPU_COUNT")
@@ -56,7 +56,7 @@ def _auto_num_workers_x_option_python_cpu_count(config: pytest.Config) -> int | 
                 return int(env_var)
             except ValueError:
                 warnings.warn(
-                    "PYTHON_CPU_COUNT is not a number: {env_var!r}. Ignoring it."
+                    f"PYTHON_CPU_COUNT is not a number: {env_var!r}. Ignoring it."
                 )
     return None
 

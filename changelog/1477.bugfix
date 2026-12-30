@@ -1,0 +1,1 @@
+The warnings for a non-numeric ``PYTEST_XDIST_AUTO_NUM_WORKERS``, ``-X cpu_count`` or ``PYTHON_CPU_COUNT`` value now show that value instead of a literal ``{env_var!r}`` placeholder.
