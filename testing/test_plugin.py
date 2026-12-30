@@ -57,6 +57,24 @@ def test_dist_incompatibility_messages(pytester: pytest.Pytester) -> None:
     assert "incompatible" in result.stderr.str()
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("-n", "-1"),
+        ("--numprocesses=-1",),
+        ("-n", "2", "--maxprocesses", "-1"),
+        ("-n", "2", "--maxprocesses=-1"),
+    ],
+)
+def test_reject_negative_worker_counts(
+    pytester: pytest.Pytester, args: tuple[str, ...]
+) -> None:
+    pytester.makepyfile("def test_pass(): pass")
+    result = pytester.runpytest_subprocess(*args)
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    result.stderr.fnmatch_lines(["*worker count must be non-negative*"])
+
+
 def test_dist_options(pytester: pytest.Pytester) -> None:
     from xdist.plugin import pytest_cmdline_main as check_options
 

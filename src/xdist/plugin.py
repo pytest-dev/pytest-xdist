@@ -133,11 +133,18 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     return 1
 
 
+def parse_nonnegative_worker_count(s: str) -> int:
+    count = int(s)
+    if count < 0:
+        raise pytest.UsageError(f"worker count must be non-negative, got {s!r}")
+    return count
+
+
 def parse_numprocesses(s: str) -> int | Literal["auto", "logical"]:
     if s in ("auto", "logical"):
         return s  # type: ignore[return-value]
     elif s is not None:
-        return int(s)
+        return parse_nonnegative_worker_count(s)
 
 
 def parse_ramp_duration(s: str) -> float:
@@ -191,7 +198,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         dest="maxprocesses",
         metavar="maxprocesses",
         action="store",
-        type=int,
+        type=parse_nonnegative_worker_count,
         help="Cap the worker count selected by --numprocesses",
     )
     group.addoption(
