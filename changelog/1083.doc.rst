@@ -1,0 +1,2 @@
+Document how ``--no-loadscope-reorder`` preserves the order of groups in the
+collection when using ``--dist loadscope``.
