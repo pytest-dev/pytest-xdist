@@ -622,6 +622,111 @@ class TestWorkStealingScheduling:
         assert "Different tests were collected between" in rep.longrepr
 
 
+SchedType = type[LoadScheduling | WorkStealingScheduling]
+
+
+@pytest.mark.parametrize("scheduler", [LoadScheduling, WorkStealingScheduling])
+class TestReplacementScheduling:
+    def _setup(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> tuple[LoadScheduling | WorkStealingScheduling, MockNode, MockNode, list[str]]:
+        sched = scheduler(pytester.parseconfig("--tx=2*popen"))
+        node1, node2 = MockNode(), MockNode()
+        collection = [f"a.py::test_{i}" for i in range(10)]
+        for node in (node1, node2):
+            sched.add_node(node)
+            sched.add_node_collection(node, collection)
+        sched.schedule()
+        return sched, node1, node2, collection
+
+    def test_replacement_not_scheduled_before_collection(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        sched, node1, node2, collection = self._setup(pytester, scheduler)
+        sched.remove_node(node1)
+        replacement = MockNode()
+        sched.add_node(replacement)
+        sched.schedule()
+        assert not replacement.sent and not node2.stolen
+        assert not replacement.shutting_down
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+        assert replacement.sent
+
+    def test_replacement_collecting_during_initial_schedule(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        sched = scheduler(pytester.parseconfig("--tx=2*popen"))
+        n1, n2, n3 = MockNode(), MockNode(), MockNode()
+        col = [f"a.py::test_{i}" for i in range(10)]
+        sched.add_node(n1)
+        sched.add_node(n2)
+        sched.add_node_collection(n1, col)
+        sched.remove_node(n1)
+        sched.add_node(n3)
+        sched.add_node_collection(n2, col)
+        sched.schedule()
+        assert n2.sent and not n3.sent and not n2.stolen
+        sched.add_node_collection(n3, col)
+        sched.schedule()
+        assert n3.sent or n2.stolen
+
+    def test_replacement_with_different_collection_is_shut_down(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        reports: list[pytest.CollectReport] = []
+
+        class CollectHook:
+            def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+                reports.append(report)
+
+        sched, node1, _node2, col = self._setup(pytester, scheduler)
+        sched.config.pluginmanager.register(CollectHook(), "collect_hook")
+        sched.remove_node(node1)
+        rep = MockNode()
+        sched.add_node(rep)
+        sched.add_node_collection(rep, col[:1])
+        sched.schedule()
+        assert rep.shutting_down and not rep.sent and len(reports) == 1
+        assert "Different tests were collected between" in str(reports[0].longrepr)
+
+
+@pytest.mark.parametrize("dist", ["load", "worksteal"])
+def test_replacement_with_shorter_collection_no_indexerror(
+    pytester: pytest.Pytester, dist: str
+) -> None:
+    pytester.makeconftest(
+        """
+        from pathlib import Path
+        def pytest_collection_modifyitems(config, items):
+            if getattr(config, "workerinput", {}).get("workerid", "gw0") not in ("gw0", "gw1"):
+                items[:] = items[:1]
+        def pytest_xdist_node_collection_finished(node, ids):
+            if node.gateway.id not in ("gw0", "gw1"):
+                Path("replacement_done").write_text("1")
+        """
+    )
+    pytester.makepyfile(
+        """
+        import os, time
+        from pathlib import Path
+        def _wait():
+            done, end = Path("replacement_done"), time.monotonic() + 30
+            while not done.exists() and time.monotonic() < end:
+                time.sleep(0.02)
+            assert done.exists(), "replacement worker did not finish collection"
+        def test_0_crash():
+            if not Path("crashed").exists():
+                Path("crashed").write_text("1")
+                os._exit(1)
+        test_1 = test_2 = test_3 = test_4 = test_5 = _wait
+        """
+    )
+    res = pytester.runpytest("-n2", f"--dist={dist}")
+    assert "INTERNALERROR" not in (out := res.stdout.str()) and "IndexError" not in out
+    res.stdout.fnmatch_lines(["*Different tests were collected between*"])
+
+
 class TestLoadScopeScheduling:
     def test_replacement_nodes_collecting_one_at_a_time(
         self, pytester: pytest.Pytester
