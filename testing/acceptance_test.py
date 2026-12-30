@@ -1157,6 +1157,52 @@ class TestNodeFailure:
             ]
         )
 
+    def test_crash_while_other_worker_exit_is_unnoticed(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        """Rescheduling to a worker that just died does not end the session."""
+        pytester.makeconftest(
+            """
+            import threading
+
+            nodes = []
+            crashed = []
+
+            def pytest_testnodeready(node):
+                nodes.append(node)
+
+            def pytest_testnodedown(node, error):
+                if crashed:
+                    return
+                crashed.append(node)
+                [other] = [n for n in nodes if n is not node]
+
+                def send(item):
+                    raise OSError("cannot send (already closed?)")
+
+                # The other worker is unreachable, but its exit is only noticed later.
+                other.channel.send = send
+                threading.Timer(0.3, other.gateway._io.popen.kill).start()
+            """
+        )
+        f = pytester.makepyfile(
+            """
+            import os, time
+            import pytest
+
+            @pytest.mark.parametrize("i", range(20))
+            def test(i, worker_id):
+                if i == 0:
+                    time.sleep(0.3)
+                    os._exit(1)
+                if worker_id in ("gw0", "gw1"):
+                    time.sleep(0.1)
+            """
+        )
+        res = pytester.runpytest_subprocess(f, "-n2", timeout=60)
+        assert "INTERNALERROR" not in res.stdout.str()
+        res.assert_outcomes(failed=2, passed=18)
+
     def test_max_worker_restart_tests_queued(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """

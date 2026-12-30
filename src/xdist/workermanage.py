@@ -383,16 +383,21 @@ class WorkerController:
 
     def shutdown(self) -> None:
         if not self._down:
-            try:
-                self.sendcommand("shutdown")
-            except OSError:
-                pass
+            self.sendcommand("shutdown")
             self._shutdown_sent = True
 
     def sendcommand(self, name: str, **kwargs: object) -> None:
-        """Send a named parametrized command to the other side."""
+        """Send a named parametrized command to the other side.
+
+        A worker can die before the controller has processed its exit. The command
+        is dropped then: the pending "errordown" event returns the tests assigned
+        to the worker to the scheduler.
+        """
         self.log(f"sending command {name}(**{kwargs})")
-        self.channel.send((name, kwargs))
+        try:
+            self.channel.send((name, kwargs))
+        except OSError as e:
+            self.log(f"dropping command {name}, the worker is gone: {e}")
 
     def notify_inproc(self, eventname: str, **kwargs: object) -> None:
         self.log(f"queuing {eventname}(**{kwargs})")
