@@ -58,7 +58,10 @@ class DSession:
         self._failed_collection_errors: dict[object, bool] = {}
         self._active_nodes: set[WorkerController] = set()
         self._failed_nodes_count = 0
-        self._max_worker_restart = get_default_max_worker_restart(self.config)
+        # without --max-worker-restart, the default is set once the workers are started
+        self._max_worker_restart: int | None = None
+        if config.option.maxworkerrestart is not None:
+            self._max_worker_restart = int(config.option.maxworkerrestart)
         # summary message to print at the end of the session
         self._summary_report: str | None = None
         # ids of the collected tests, and of the tests that reported an outcome, used to
@@ -94,6 +97,9 @@ class DSession:
         self.nodemanager = NodeManager(self.config)
         nodes = self.nodemanager.setup_nodes(putevent=self.queue.put)
         self._active_nodes.update(nodes)
+        if self._max_worker_restart is None:
+            # avoid restarting workers endlessly due to crashing collections (#226)
+            self._max_worker_restart = len(nodes) * 4
         self._session = session
         ramp = self.config.getoption("ramp")
         if ramp:
@@ -611,22 +617,6 @@ class TerminalDistReporter:
         if not error:
             return
         self.write_line(f"[{node.gateway.id}] node down: {error}")
-
-
-def get_default_max_worker_restart(config: pytest.Config) -> int | None:
-    """Gets the default value of --max-worker-restart option if it is not provided.
-
-    Use a reasonable default to avoid workers from restarting endlessly due to crashing collections (#226).
-    """
-    result_str: str | None = config.option.maxworkerrestart
-    if result_str is not None:
-        result = int(result_str)
-    elif config.option.numprocesses:
-        # if --max-worker-restart was not provided, use a reasonable default (#226)
-        result = config.option.numprocesses * 4
-    else:
-        result = None
-    return result
 
 
 def get_workers_status_line(
