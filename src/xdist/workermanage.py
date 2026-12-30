@@ -18,6 +18,7 @@ import execnet
 import pytest
 
 from xdist.plugin import _sys_path
+from xdist.plugin import worker_cpus
 import xdist.remote
 from xdist.remote import Producer
 from xdist.remote import WorkerInfo
@@ -320,6 +321,18 @@ class WorkerController:
             "mainargv": sys.argv,
             "rampdelay": rampdelay,
         }
+        if gateway.spec.popen:
+            # A replacement worker reuses the spec of the worker it replaces
+            # (DSession._clone_node), so remember the CPU set on the spec.
+            cpus = getattr(gateway.spec, "_xdist_cpus", None)
+            if cpus is None:
+                local_index = sum(
+                    1 for spec in nodemanager.specs[:worker_index] if spec.popen
+                )
+                cpus = worker_cpus(config, local_index)
+                gateway.spec._xdist_cpus = cpus  # type: ignore[attr-defined]
+            if cpus is not None:
+                self.workerinput["cpus"] = cpus
         self._down = False
         self._shutdown_sent = False
         self.log = Producer(f"workerctl-{gateway.id}", enabled=config.option.debug)

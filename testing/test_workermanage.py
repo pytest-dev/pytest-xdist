@@ -190,6 +190,56 @@ class TestNodeManagerPopen:
 
         assert node.workerinput["rampdelay"] == 6.0
 
+    @pytest.mark.skipif(
+        not hasattr(__import__("os"), "sched_setaffinity"),
+        reason="needs os.sched_setaffinity",
+    )
+    def test_workerinput_cpus_count_local_workers_only(
+        self, config: pytest.Config, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import os
+
+        from xdist.workermanage import WorkerController
+
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {4, 5, 6, 7})
+        config.option.cpusperworker = 2
+
+        class DummyManager:
+            testrunuid = "testrun"
+            specs = [
+                execnet.XSpec("socket=192.0.2.1:8888"),
+                execnet.XSpec("popen"),
+                execnet.XSpec("socket=192.0.2.2:8888"),
+                execnet.XSpec("popen"),
+            ]
+
+        def make(
+            gw_id: str, spec: execnet.XSpec, worker_index: int
+        ) -> WorkerController:
+            class DummyGateway:
+                id = gw_id
+
+            DummyGateway.spec = spec  # type: ignore[attr-defined]
+            return WorkerController(
+                nodemanager=DummyManager(),  # type: ignore[arg-type]
+                gateway=DummyGateway(),  # type: ignore[arg-type]
+                config=config,
+                putevent=lambda event: None,
+                worker_index=worker_index,
+            )
+
+        remote = make("gw2", DummyManager.specs[2], 2)
+        assert "cpus" not in remote.workerinput
+        # The second popen spec is the second local worker.
+        local_spec = execnet.XSpec("popen")
+        assert make("gw3", local_spec, 3).workerinput["cpus"] == [6, 7]
+        # DSession._clone_node reuses the spec and calls setup_node without
+        # an index: the replacement keeps the CPUs and gets no ramp delay.
+        config.option.ramp = 12.0
+        clone = make("gw4", local_spec, 0)
+        assert clone.workerinput["cpus"] == [6, 7]
+        assert clone.workerinput["rampdelay"] == 0.0
+
     def test_popens_rsync(
         self,
         config: pytest.Config,

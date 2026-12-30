@@ -1,0 +1,1 @@
+New ``--cpus-per-worker N`` option pins each local worker to its own N CPUs before the worker starts pytest, so libraries that size thread pools from the CPU affinity (e.g. OpenBLAS in NumPy) don't oversubscribe the machine. With ``-n auto``/``-n logical`` the worker count becomes the available CPUs divided by N. Linux only.
