@@ -1,0 +1,1 @@
+Fixed relative test paths on the command line failing with ``not relative to an rsync root`` when running with ``--rsyncdir``, a regression from 3.0.

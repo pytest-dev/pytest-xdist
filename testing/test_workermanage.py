@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import shutil
 import textwrap
@@ -13,6 +14,7 @@ from xdist import workermanage
 from xdist._path import visit_path
 from xdist.remote import serialize_warning_message
 from xdist.workermanage import HostRSync
+from xdist.workermanage import make_reltoroot
 from xdist.workermanage import NodeManager
 from xdist.workermanage import unserialize_warning_message
 
@@ -569,3 +571,40 @@ def test_warning_serialization_tweaked_module() -> None:
     # __module__ cannot be found!
     with pytest.raises(ModuleNotFoundError):
         unserialize_warning_message(data)
+
+
+class TestMakeReltoroot:
+    """Test paths from the command line are mapped into the rsync roots (#971)."""
+
+    @pytest.fixture
+    def root(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        root = tmp_path / "project"
+        root.joinpath("tests").mkdir(parents=True)
+        root.joinpath("tests", "test_a.py").touch()
+        monkeypatch.chdir(root)
+        return root
+
+    @pytest.mark.parametrize("suffix", ["", "::test_x"])
+    def test_relative(self, root: Path, suffix: str) -> None:
+        arg = os.path.join("tests", "test_a.py") + suffix
+        assert make_reltoroot([root], [arg]) == [f"project/tests/test_a.py{suffix}"]
+
+    def test_relative_to_subdirectory(
+        self, root: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(root / "tests")
+        assert make_reltoroot([root], ["test_a.py"]) == ["project/tests/test_a.py"]
+
+    @pytest.mark.parametrize("absolute", [True, False])
+    def test_symlink_pointing_outside_root(
+        self, root: Path, tmp_path: Path, absolute: bool
+    ) -> None:
+        target = tmp_path / "test_target.py"
+        target.touch()
+        link = Path("tests", "test_link.py")
+        try:
+            link.symlink_to(target)
+        except OSError:
+            pytest.skip("symlinks not supported")
+        arg = str(link.absolute() if absolute else link)
+        assert make_reltoroot([root], [arg]) == ["project/tests/test_link.py"]
