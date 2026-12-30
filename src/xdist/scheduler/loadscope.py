@@ -40,16 +40,16 @@ class LoadScopeScheduling:
        None until ``.schedule()`` is called.
 
     :workqueue: Ordered dictionary that maps all available scopes with their
-       associated tests (nodeid). Nodeids are in turn associated with their
-       completion status. One entry of the workqueue is called a work unit.
+       associated test collection indices. Indices are in turn associated with
+       their completion status. One entry of the workqueue is called a work unit.
        In turn, a collection of work unit is called a workload.
 
        ::
 
             workqueue = {
                 '<full>/<path>/<to>/test_module.py': {
-                    '<full>/<path>/<to>/test_module.py::test_case1': False,
-                    '<full>/<path>/<to>/test_module.py::test_case2': False,
+                    0: False,
+                    1: False,
                     (...)
                 },
                 (...)
@@ -63,8 +63,8 @@ class LoadScopeScheduling:
             assigned_work = {
                 '<worker node A>': {
                     '<full>/<path>/<to>/test_module.py': {
-                        '<full>/<path>/<to>/test_module.py::test_case1': False,
-                        '<full>/<path>/<to>/test_module.py::test_case2': False,
+                        0: False,
+                        1: False,
                         (...)
                     },
                     (...)
@@ -94,8 +94,8 @@ class LoadScopeScheduling:
         self.numnodes = len(parse_tx_spec_config(config))
         self.collection: list[str] | None = None
 
-        self.workqueue: OrderedDict[str, dict[str, bool]] = OrderedDict()
-        self.assigned_work: dict[WorkerController, dict[str, dict[str, bool]]] = {}
+        self.workqueue: OrderedDict[str, dict[int, bool]] = OrderedDict()
+        self.assigned_work: dict[WorkerController, dict[str, dict[int, bool]]] = {}
         self.registered_collections: dict[WorkerController, list[str]] = {}
 
         if log is None:
@@ -183,10 +183,11 @@ class LoadScopeScheduling:
             return None
 
         # The node crashed, identify test that crashed
+        assert self.collection is not None
         for work_unit in workload.values():
-            for nodeid, completed in work_unit.items():
+            for item_index, completed in work_unit.items():
                 if not completed:
-                    crashitem = nodeid
+                    crashitem = self.collection[item_index]
                     break
             else:
                 continue
@@ -223,18 +224,16 @@ class LoadScopeScheduling:
         # Check that add_node() was called on the node before
         assert node in self.assigned_work
 
+        collection = list(collection)
+
         # A new node has been added later, perhaps an original one died.
         if self.collection_is_completed:
             # Assert that .schedule() should have been called by now
             assert self.collection
 
             # Check that the new collection matches the official collection
-            if collection != self.collection:
-                other_node = next(iter(self.registered_collections.keys()))
-
-                msg = report_collection_diff(
-                    self.collection, collection, other_node.gateway.id, node.gateway.id
-                )
+            msg = self._collection_diff(node, collection)
+            if msg:
                 self.log(msg)
                 rep = pytest.CollectReport(
                     nodeid=node.gateway.id,
@@ -247,7 +246,7 @@ class LoadScopeScheduling:
                 node.shutdown()
                 return
 
-        self.registered_collections[node] = list(collection)
+        self.registered_collections[node] = collection
 
     def mark_test_complete(
         self, node: WorkerController, item_index: int, duration: float = 0
@@ -261,7 +260,7 @@ class LoadScopeScheduling:
         nodeid = self.registered_collections[node][item_index]
         scope = self._split_scope(nodeid)
 
-        self.assigned_work[node][scope][nodeid] = True
+        self.assigned_work[node][scope][item_index] = True
         self._reschedule(node)
 
     def mark_test_pending(self, item: str) -> NoReturn:
@@ -286,11 +285,8 @@ class LoadScopeScheduling:
         assigned_to_node[scope] = work_unit
 
         # Ask the node to execute the workload
-        worker_collection = self.registered_collections[node]
         nodeids_indexes = [
-            worker_collection.index(nodeid)
-            for nodeid, completed in work_unit.items()
-            if not completed
+            item_index for item_index, completed in work_unit.items() if not completed
         ]
         if not nodeids_indexes:
             # Raise since this is an internal error that may result in a hanging worker
@@ -325,7 +321,7 @@ class LoadScopeScheduling:
         """
         return nodeid.rsplit("::", 1)[0]
 
-    def _pending_of(self, workload: dict[str, dict[str, bool]]) -> int:
+    def _pending_of(self, workload: dict[str, dict[int, bool]]) -> int:
         """Return the number of pending tests in a workload."""
         pending = sum(list(scope.values()).count(False) for scope in workload.values())
         return pending
@@ -396,21 +392,22 @@ class LoadScopeScheduling:
             return
 
         # Determine chunks of work (scopes)
-        unsorted_workqueue: dict[str, dict[str, bool]] = {}
-        for nodeid in self.collection:
+        unsorted_workqueue: dict[str, dict[int, bool]] = {}
+        for item_index, nodeid in enumerate(self.collection):
             scope = self._split_scope(nodeid)
             work_unit = unsorted_workqueue.setdefault(scope, {})
-            work_unit[nodeid] = False
+            # Nodeids need not be unique. Preserve each collected occurrence.
+            work_unit[item_index] = False
 
         if self.config.option.loadscopereorder:
             # Insert tests scopes into work queue ordered by number of tests.
-            for scope, nodeids in sorted(
+            for scope, work_unit in sorted(
                 unsorted_workqueue.items(), key=lambda item: -len(item[1])
             ):
-                self.workqueue[scope] = nodeids
+                self.workqueue[scope] = work_unit
         else:
-            for scope, nodeids in unsorted_workqueue.items():
-                self.workqueue[scope] = nodeids
+            for scope, work_unit in unsorted_workqueue.items():
+                self.workqueue[scope] = work_unit
 
         # A replacement for a worker that crashed before scheduling may still be collecting
         nodes = [node for node in self.nodes if node in self.registered_collections]
@@ -441,6 +438,18 @@ class LoadScopeScheduling:
             for node in self.nodes:
                 node.shutdown()
 
+    def _collection_diff(
+        self, node: WorkerController, collection: Sequence[str]
+    ) -> str | None:
+        """Compare an initial or replacement worker with the first collection."""
+        first = next(iter(self.registered_collections))
+        return report_collection_diff(
+            self.registered_collections[first],
+            collection,
+            first.gateway.id,
+            node.gateway.id,
+        )
+
     def _check_nodes_have_same_collection(self) -> bool:
         """Return True if all nodes have collected the same items.
 
@@ -448,14 +457,9 @@ class LoadScopeScheduling:
         the collection differences and posting collection errors to
         pytest_collectreport hook.
         """
-        node_collection_items = list(self.registered_collections.items())
-        first_node, col = node_collection_items[0]
         same_collection = True
-
-        for node, collection in node_collection_items[1:]:
-            msg = report_collection_diff(
-                col, collection, first_node.gateway.id, node.gateway.id
-            )
+        for node, collection in list(self.registered_collections.items())[1:]:
+            msg = self._collection_diff(node, collection)
             if not msg:
                 continue
 

@@ -136,6 +136,11 @@ to run tests in each of the environments.
 Specifying "rsync" dirs in an ini-file
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. warning::
+
+    The rsync feature is deprecated and will be removed in pytest-xdist 4.0.
+    See :doc:`remote` for information on running tests on remote workers.
+
 In a ``tox.ini`` or ``setup.cfg`` file in your root project directory
 you may specify directories to include or to exclude in synchronisation:
 
@@ -218,6 +223,10 @@ Example:
 .. code-block:: python
 
     # content of conftest.py
+    import logging
+    import os
+
+
     def pytest_configure(config):
         worker_id = os.environ.get("PYTEST_XDIST_WORKER")
         if worker_id is not None:
@@ -228,5 +237,49 @@ Example:
             )
 
 
-When running the tests with ``-n3``, for example, three files will be created in the current directory:
-``tests_gw0.log``, ``tests_gw1.log`` and ``tests_gw2.log``.
+To try it, save this test alongside ``conftest.py``:
+
+.. code-block:: python
+
+    # content of test_example.py
+    def test_example():
+        assert True
+
+
+Run pytest with three workers and list the resulting log files:
+
+.. code-block:: console
+
+    $ pytest -n3 -q > pytest-output.txt && ls -1 tests_gw*.log
+    tests_gw0.log
+    tests_gw1.log
+    tests_gw2.log
+Separating pytest's built-in log files by worker
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If you use pytest's built-in ``log_file`` setting or ``--log-file`` flag, all
+workers otherwise open the same path. Workers can overwrite one another's
+messages. To keep pytest's log level and format settings, change only its
+log file option per worker:
+
+.. code-block:: python
+
+    # conftest.py
+    import os
+    from pathlib import Path
+
+
+    def pytest_configure(config):
+        worker_id = os.environ.get("PYTEST_XDIST_WORKER")
+        log_file = config.getoption("log_file") or config.getini("log_file")
+        if worker_id is None or not log_file:
+            return
+
+        path = Path(log_file)
+        worker_log = path.with_name(f"{path.stem}-{worker_id}{path.suffix}")
+        config.option.log_file = str(worker_log)
+
+With ``log_file = logs/tests.log`` and ``-n2``, the worker logs are
+``logs/tests-gw0.log`` and ``logs/tests-gw1.log``. The controller still uses
+``logs/tests.log`` for its own logging. Without xdist workers the configured
+path is unchanged.

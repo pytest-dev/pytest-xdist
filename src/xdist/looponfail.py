@@ -17,6 +17,7 @@ import time
 from typing import Any
 
 from _pytest._io import TerminalWriter
+from _pytest.pathlib import bestrelpath
 import execnet
 import pytest
 
@@ -205,7 +206,12 @@ class WorkerFailSession:
     @pytest.hookimpl
     def pytest_collection(self, session: pytest.Session) -> bool:
         self.session = session
+        # Reported node IDs are relative to rootpath, but perform_collect
+        # resolves arguments from the invocation directory.
         self.trails = self.current_command
+        if self.config.rootpath != self.config.invocation_params.dir:
+            root = bestrelpath(self.config.invocation_params.dir, self.config.rootpath)
+            self.trails = [os.path.join(root, nodeid) for nodeid in self.trails]
         hook = self.session.ihook
         try:
             items = session.perform_collect(self.trails or None)

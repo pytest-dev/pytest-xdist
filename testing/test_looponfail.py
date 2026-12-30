@@ -161,6 +161,28 @@ class TestRemoteControl:
         assert control.failures
         assert str(control.failures).find("test_new") != -1
 
+    def test_rerun_from_subdirectory(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makeini("[pytest]")
+        subdir = pytester.mkdir("sub")
+        monkeypatch.chdir(subdir)
+        (subdir / "test_example.py").write_text(
+            "import pytest\n"
+            "@pytest.mark.parametrize('n', [0, 1], ids=['retry//me', 'ok'])\n"
+            "def test_value(n):\n"
+            "    with open('calls', 'a') as calls:\n"
+            "        calls.write(str(n))\n"
+            "    assert n\n"
+        )
+        control = RemoteControl(pytester.parseconfig())
+        control.loop_once()
+        assert control.failures == ["sub/test_example.py::test_value[retry//me]"]
+
+        (subdir / "calls").write_text("")
+        control.loop_once()
+        assert (subdir / "calls").read_text() == "0"
+
     def test_failure_subdir_no_init(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:

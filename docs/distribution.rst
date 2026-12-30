@@ -42,6 +42,20 @@ tests, you can:
   asked for ``"auto"`` or ``"logical"``, and it can return ``None`` to fall
   back to the default.
 
+  If the same ``conftest.py`` is also used without xdist, mark the hook as
+  optional. Otherwise, pytest reports an unknown hook when xdist is not loaded.
+  For example, this makes ``pytest -n auto`` use two workers when xdist is
+  enabled, while plain ``pytest`` can still run without xdist installed:
+
+  .. code-block:: python
+
+      import pytest
+
+
+      @pytest.hookimpl(optionalhook=True)
+      def pytest_xdist_auto_num_workers(config):
+          return 2
+
 If both the hook and overrides are specified, the hook takes priority over
 the ``PYTEST_XDIST_AUTO_NUM_WORKERS`` environment variable, which in turn
 takes priority over the ``-X cpu_count`` option, which in turn takes
