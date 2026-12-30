@@ -1,0 +1,2 @@
+Clarified that ``pytestmark`` for ``--dist=loadgroup`` must be set in a test
+module; setting it in ``conftest.py`` does not mark tests in that directory.
