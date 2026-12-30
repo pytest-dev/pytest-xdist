@@ -102,7 +102,9 @@ The test distribution algorithm is configured with the ``--dist`` command-line o
   tests with same ``xdist_group`` name run in the same worker. If a test has
   multiple groups, they will be joined together into a new group,
   the order of the marks doesn't matter. This works along with marks from fixtures
-  and from the pytestmark global variable.
+  and with the ``pytestmark`` global variable in a test module. Setting
+  ``pytestmark`` in ``conftest.py`` does not apply the mark to tests in that
+  directory.
 
   .. code-block:: python
 
