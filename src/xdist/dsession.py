@@ -160,8 +160,8 @@ class DSession:
         while 1:
             if not self._active_nodes:
                 # If everything has died stop looping
-                self.triggershutdown()
-                raise RuntimeError("Unexpectedly no active workers available")
+                self.shouldstop = "no active workers left to run the remaining tests"
+                return
             try:
                 eventcall = self.queue.get(timeout=2.0)
                 break

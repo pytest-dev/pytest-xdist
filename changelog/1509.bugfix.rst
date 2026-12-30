@@ -1,0 +1,3 @@
+When no worker is left to run the remaining tests, for example because the replacement
+for a crashed worker collected different tests, the session now stops with a message and
+reports the collected errors instead of ending in an ``INTERNALERROR``.

@@ -1036,6 +1036,35 @@ class TestNodeFailure:
             ]
         )
 
+    @pytest.mark.parametrize("dist", ["loadfile", "loadscope"])
+    def test_last_worker_collects_different_tests(
+        self, pytester: pytest.Pytester, dist: str
+    ) -> None:
+        pytester.makeconftest(
+            """
+            def pytest_collection_modifyitems(config, items):
+                if config.workerinput["workerid"] != "gw0":
+                    del items[1:]
+            """
+        )
+        f = pytester.makepyfile(
+            """
+            import os
+            def test_a(): os._exit(1)
+            def test_b(): pass
+            """
+        )
+        res = pytester.runpytest(f, "-n1", f"--dist={dist}")
+        assert res.ret == pytest.ExitCode.INTERRUPTED
+        res.stdout.fnmatch_lines(
+            [
+                "*Different tests were collected between gw0 and gw1*",
+                "*Interrupted: no active workers left to run the remaining tests*",
+                "*1 failed, 1 error*",
+            ]
+        )
+        res.stdout.no_fnmatch_line("*INTERNALERROR*")
+
     def test_each_single(self, pytester: pytest.Pytester) -> None:
         f = pytester.makepyfile(
             """
