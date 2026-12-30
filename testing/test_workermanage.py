@@ -190,6 +190,44 @@ class TestNodeManagerPopen:
 
         assert node.workerinput["rampdelay"] == 6.0
 
+    def test_sendcommand_to_closed_or_down_worker(self, config: pytest.Config) -> None:
+        """A worker that already finished or died is not an error to send to (#735)."""
+        from xdist.workermanage import WorkerController
+
+        class DummyManager:
+            testrunuid = "testrun"
+            specs = [execnet.XSpec("popen")]
+
+        class DummyGateway:
+            id = "gw0"
+            spec = execnet.XSpec("popen")
+
+        class ClosedChannel:
+            sent: list[object] = []
+
+            def send(self, item: object) -> None:
+                self.sent.append(item)
+                raise OSError("cannot send to <Channel id=1 closed>")
+
+        events: list[tuple[str, dict[str, object]]] = []
+        node = WorkerController(
+            nodemanager=DummyManager(),  # type: ignore[arg-type]
+            gateway=DummyGateway(),  # type: ignore[arg-type]
+            config=config,
+            putevent=events.append,
+        )
+        node.channel = ClosedChannel()  # type: ignore[assignment]
+
+        node.send_runtest_some([0, 1])
+        assert len(ClosedChannel.sent) == 1
+
+        node._down = True
+        node.send_runtest_all()
+        node.shutdown()
+        assert len(ClosedChannel.sent) == 1
+        # The worker's own workerfinished/errordown event decides what happens next.
+        assert events == []
+
     def test_popens_rsync(
         self,
         config: pytest.Config,
