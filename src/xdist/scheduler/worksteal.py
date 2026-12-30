@@ -156,6 +156,16 @@ class WorkStealingScheduling:
                     self.collection, collection, other_node.gateway.id, node.gateway.id
                 )
                 self.log(msg)
+                if self.config is not None:
+                    rep = pytest.CollectReport(
+                        nodeid=node.gateway.id,
+                        outcome="failed",
+                        longrepr=msg,
+                        result=[],
+                    )
+                    self.config.hook.pytest_collectreport(report=rep)
+                # An unregistered node never gets work, so it would block the session from ending
+                node.shutdown()
                 return
         self.node2collection[node] = list(collection)
 
@@ -201,7 +211,7 @@ class WorkStealingScheduling:
         nodes_up = [
             NodePending(node, pending)
             for node, pending in self.node2pending.items()
-            if not node.shutting_down
+            if not node.shutting_down and node in self.node2collection
         ]
 
         def get_idle_nodes() -> list[WorkerController]:

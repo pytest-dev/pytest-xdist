@@ -1,0 +1,3 @@
+Avoid scheduling replacement workers with missing or mismatched collections in
+``load`` and ``worksteal`` schedulers, reporting a collection failure and
+shutting down mismatched nodes instead of risking an ``IndexError``.
