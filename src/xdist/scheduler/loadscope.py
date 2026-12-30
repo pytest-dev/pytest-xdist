@@ -96,6 +96,8 @@ class LoadScopeScheduling:
 
         self.workqueue: OrderedDict[str, dict[int, bool]] = OrderedDict()
         self.assigned_work: dict[WorkerController, dict[str, dict[int, bool]]] = {}
+        # Avoid scanning all previously assigned tests after each completion.
+        self._pending: dict[WorkerController, int] = {}
         self.registered_collections: dict[WorkerController, list[str]] = {}
 
         if log is None:
@@ -129,11 +131,7 @@ class LoadScopeScheduling:
         if self.workqueue:
             return False
 
-        for assigned_unit in self.assigned_work.values():
-            if self._pending_of(assigned_unit) >= 2:
-                return False
-
-        return True
+        return all(count < 2 for count in self._pending.values())
 
     @property
     def has_pending(self) -> bool:
@@ -146,11 +144,7 @@ class LoadScopeScheduling:
         if self.workqueue:
             return True
 
-        for assigned_unit in self.assigned_work.values():
-            if self._pending_of(assigned_unit) > 0:
-                return True
-
-        return False
+        return any(self._pending.values())
 
     def add_node(self, node: WorkerController) -> None:
         """Add a new node to the scheduler.
@@ -162,6 +156,7 @@ class LoadScopeScheduling:
         """
         assert node not in self.assigned_work
         self.assigned_work[node] = {}
+        self._pending[node] = 0
 
     def remove_node(self, node: WorkerController) -> str | None:
         """Remove a node from the scheduler.
@@ -179,7 +174,7 @@ class LoadScopeScheduling:
         node has no more pending items.
         """
         workload = self.assigned_work.pop(node)
-        if not self._pending_of(workload):
+        if not self._pending.pop(node):
             return None
 
         # The node crashed, identify test that crashed
@@ -260,7 +255,11 @@ class LoadScopeScheduling:
         nodeid = self.registered_collections[node][item_index]
         scope = self._split_scope(nodeid)
 
-        self.assigned_work[node][scope][item_index] = True
+        work_unit = self.assigned_work[node][scope]
+        if not work_unit[item_index]:
+            work_unit[item_index] = True
+            self._pending[node] -= 1
+
         self._reschedule(node)
 
     def mark_test_pending(self, item: str) -> NoReturn:
@@ -295,6 +294,7 @@ class LoadScopeScheduling:
                 "Trying to assign a work unit with no pending items to a node"
             )
 
+        self._pending[node] += len(nodeids_indexes)
         node.send_runtest_some(nodeids_indexes)
 
     def _split_scope(self, nodeid: str) -> str:
@@ -321,11 +321,6 @@ class LoadScopeScheduling:
         """
         return nodeid.rsplit("::", 1)[0]
 
-    def _pending_of(self, workload: dict[str, dict[int, bool]]) -> int:
-        """Return the number of pending tests in a workload."""
-        pending = sum(list(scope.values()).count(False) for scope in workload.values())
-        return pending
-
     def _reschedule(self, node: WorkerController) -> None:
         """Maybe schedule new items on the node.
 
@@ -350,7 +345,7 @@ class LoadScopeScheduling:
 
         # Check that the node is almost depleted of work
         # 2: Heuristic of minimum tests to enqueue more work
-        if self._pending_of(self.assigned_work[node]) > 2:
+        if self._pending[node] > 2:
             return
 
         # Pop one unit of work and assign it
@@ -420,6 +415,7 @@ class LoadScopeScheduling:
 
             for unused_node in nodes[-extra_nodes:]:
                 del self.assigned_work[unused_node]
+                del self._pending[unused_node]
 
                 self.log(f"Shutting down unused node {unused_node}")
                 unused_node.shutdown()

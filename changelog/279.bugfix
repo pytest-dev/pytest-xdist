@@ -1,0 +1,1 @@
+Avoid recounting every assigned test after each completion in the ``loadscope``, ``loadfile``, and ``loadgroup`` schedulers.
