@@ -1,0 +1,1 @@
+Exit with an interruption when the worker restart limit is reached and the crash cannot be attributed to a test.
