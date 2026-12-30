@@ -49,6 +49,8 @@ class MockNode(BaseOfMockNode):
         self._shutdown = False
 
     def send_runtest_some(self, indices: Sequence[int]) -> None:
+        # As on a real worker connection, the payload must be serializable.
+        execnet.dumps(indices)
         self.sent.extend(indices)
 
     def send_runtest_all(self) -> None:

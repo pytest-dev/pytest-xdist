@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Sequence
 
 import pytest
@@ -28,9 +29,9 @@ class EachScheduling:
         self.config = config
         self.numnodes = len(parse_tx_spec_config(config))
         self.node2collection: dict[WorkerController, list[str]] = {}
-        self.node2pending: dict[WorkerController, list[int]] = {}
+        self.node2pending: dict[WorkerController, deque[int]] = {}
         self._started: list[WorkerController] = []
-        self._removed2pending: dict[WorkerController, list[int]] = {}
+        self._removed2pending: dict[WorkerController, deque[int]] = {}
         if log is None:
             self.log = Producer("eachsched")
         else:
@@ -68,7 +69,7 @@ class EachScheduling:
 
     def add_node(self, node: WorkerController) -> None:
         assert node not in self.node2pending
-        self.node2pending[node] = []
+        self.node2pending[node] = deque()
 
     def add_node_collection(
         self,
@@ -89,7 +90,7 @@ class EachScheduling:
         assert node in self.node2pending
         if not self.collection_is_completed:
             self.node2collection[node] = list(collection)
-            self.node2pending[node] = []
+            self.node2pending[node] = deque()
             if len(self.node2collection) >= self.numnodes:
                 self.collection_is_completed = True
         elif self._removed2pending:
@@ -113,6 +114,8 @@ class EachScheduling:
     def mark_test_complete(
         self, node: WorkerController, item_index: int, duration: float = 0
     ) -> None:
+        # Workers normally finish in order, so removal from the front of
+        # the deque avoids shifting the rest of the collection each time.
         self.node2pending[node].remove(item_index)
 
     def mark_test_pending(self, item: str) -> None:
@@ -130,7 +133,7 @@ class EachScheduling:
         pending = self.node2pending.pop(node)
         if not pending:
             return None
-        crashitem = self.node2collection[node][pending.pop(0)]
+        crashitem = self.node2collection[node][pending.popleft()]
         if pending:
             self._removed2pending[node] = pending
         return crashitem
@@ -147,11 +150,11 @@ class EachScheduling:
             if node in self._started:
                 continue
             if pending:
-                node.send_runtest_some(pending)
+                node.send_runtest_some(list(pending))
             else:
                 collection = self.node2collection.get(node)
                 if collection is not None:
-                    pending[:] = range(len(collection))
+                    pending.extend(range(len(collection)))
                     node.send_runtest_all()
                 node.shutdown()
             self._started.append(node)
