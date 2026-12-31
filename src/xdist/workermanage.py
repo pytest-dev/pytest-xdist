@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import threading
 from typing import Any
 from typing import Literal
 from typing import Union
@@ -477,7 +478,17 @@ class WorkerController:
             self.notify_inproc("errordown", node=self, error=excinfo)
 
 
+_warning_message_lock = threading.RLock()
+
+
 def unserialize_warning_message(data: dict[str, Any]) -> warnings.WarningMessage:
+    # Warning classes may live in packages with circular imports. Multiple
+    # worker receiver threads must not import those packages concurrently.
+    with _warning_message_lock:
+        return _unserialize_warning_message(data)
+
+
+def _unserialize_warning_message(data: dict[str, Any]) -> warnings.WarningMessage:
     import importlib
 
     if data["message_module"]:
