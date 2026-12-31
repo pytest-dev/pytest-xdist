@@ -1197,4 +1197,3 @@ def test_log_cli_with_verbose_flag_stays_verbose(pytester: pytest.Pytester) -> N
     result.assert_outcomes(passed=2)
     stdout = result.stdout.str()
     assert "PASSED" in stdout
-
