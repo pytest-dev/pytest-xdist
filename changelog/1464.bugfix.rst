@@ -1,0 +1,3 @@
+Stop calling ``pytest_collection_modifyitems`` and ``pytest_collection_finish``
+a second time in ``--looponfail`` after ``Session.perform_collect()`` has
+already invoked them.
