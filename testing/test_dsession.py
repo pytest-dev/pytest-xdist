@@ -1156,3 +1156,45 @@ def test_get_workers_status_line(
     status_and_items: Sequence[tuple[WorkerStatus, int]], expected: str
 ) -> None:
     assert get_workers_status_line(status_and_items) == expected
+
+
+def test_log_cli_does_not_force_verbose_progress(pytester: pytest.Pytester) -> None:
+    """log_cli=true without -v should keep dot progress output under xdist (#1249)."""
+    pytester.makeini(
+        """
+        [pytest]
+        log_cli = true
+        """
+    )
+    pytester.makepyfile(
+        """
+        def test_1(): pass
+        def test_2(): pass
+        """
+    )
+    result = pytester.runpytest("-n2")
+    result.assert_outcomes(passed=2)
+    stdout = result.stdout.str()
+    assert "PASSED" not in stdout
+    assert ".." in stdout
+
+
+def test_log_cli_with_verbose_flag_stays_verbose(pytester: pytest.Pytester) -> None:
+    """log_cli=true with -v should still produce verbose output under xdist."""
+    pytester.makeini(
+        """
+        [pytest]
+        log_cli = true
+        """
+    )
+    pytester.makepyfile(
+        """
+        def test_1(): pass
+        def test_2(): pass
+        """
+    )
+    result = pytester.runpytest("-n2", "-v")
+    result.assert_outcomes(passed=2)
+    stdout = result.stdout.str()
+    assert "PASSED" in stdout
+
