@@ -212,15 +212,10 @@ class WorkerFailSession:
         if self.config.rootpath != self.config.invocation_params.dir:
             root = bestrelpath(self.config.invocation_params.dir, self.config.rootpath)
             self.trails = [os.path.join(root, nodeid) for nodeid in self.trails]
-        hook = self.session.ihook
         try:
-            items = session.perform_collect(self.trails or None)
+            session.perform_collect(self.trails or None)
         except pytest.UsageError:
-            items = session.perform_collect(None)
-        hook.pytest_collection_modifyitems(
-            session=session, config=session.config, items=items
-        )
-        hook.pytest_collection_finish(session=session)
+            session.perform_collect(None)
         return True
 
     @pytest.hookimpl

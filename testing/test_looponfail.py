@@ -363,6 +363,124 @@ class TestLooponFailing:
         remotecontrol.loop_once()
         assert len(remotecontrol.failures) == 1
 
+    def test_collection_hooks_called_once(self, pytester: pytest.Pytester) -> None:
+        log = pytester.path / "hooks.log"
+        pytester.makeconftest(
+            textwrap.dedent(
+                """
+                from pathlib import Path
+
+                LOG = Path(__file__).with_name("hooks.log")
+
+
+                def pytest_collection_modifyitems(session, config, items):
+                    with LOG.open("a", encoding="utf-8") as f:
+                        names = ",".join(item.name for item in items)
+                        f.write(f"modify:{names}\\n")
+
+
+                def pytest_collection_finish(session):
+                    with LOG.open("a", encoding="utf-8") as f:
+                        names = ",".join(item.name for item in session.items)
+                        f.write(f"finish:{names}\\n")
+                """
+            )
+        )
+        test_file = pytester.makepyfile(
+            test_example=textwrap.dedent(
+                """
+                def test_fail():
+                    assert 0
+
+
+                def test_pass():
+                    assert 1
+                """
+            )
+        )
+        control = RemoteControl(pytester.parseconfig(test_file))
+
+        # Initial run (no trails).
+        control.loop_once()
+        assert control.failures == ["test_example.py::test_fail"]
+        assert log.read_text(encoding="utf-8").splitlines() == [
+            "modify:test_fail,test_pass",
+            "finish:test_fail,test_pass",
+        ]
+
+        # Rerun with valid failing trail.
+        log.write_text("", encoding="utf-8")
+        control.loop_once()
+        assert control.failures == ["test_example.py::test_fail"]
+        assert log.read_text(encoding="utf-8").splitlines() == [
+            "modify:test_fail",
+            "finish:test_fail",
+        ]
+
+    def test_collection_modifyitems_called_once_on_usage_error_retry(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        log = pytester.path / "hooks.log"
+        pytester.makeconftest(
+            textwrap.dedent(
+                """
+                from pathlib import Path
+
+                LOG = Path(__file__).with_name("hooks.log")
+
+
+                def pytest_collection_modifyitems(session, config, items):
+                    with LOG.open("a", encoding="utf-8") as f:
+                        names = ",".join(item.name for item in items)
+                        f.write(f"modify:{names}\\n")
+
+
+                def pytest_collection_finish(session):
+                    with LOG.open("a", encoding="utf-8") as f:
+                        names = ",".join(item.name for item in session.items)
+                        f.write(f"finish:{names}\\n")
+                """
+            )
+        )
+        test_file = pytester.makepyfile(
+            test_example=textwrap.dedent(
+                """
+                def test_gone():
+                    assert 0
+
+
+                def test_ok():
+                    assert 1
+                """
+            )
+        )
+        control = RemoteControl(pytester.parseconfig(test_file))
+        control.loop_once()
+        assert control.failures == ["test_example.py::test_gone"]
+
+        # Remove the failing test so retrying its stale nodeid triggers UsageError.
+        test_file.write_text(
+            textwrap.dedent(
+                """
+                def test_ok():
+                    assert 1
+                """
+            ),
+            encoding="utf-8",
+        )
+        removepyc(test_file)
+        log.write_text("", encoding="utf-8")
+
+        control.loop_once()
+        assert control.failures == []
+        events = log.read_text(encoding="utf-8").splitlines()
+        assert [e for e in events if e.startswith("modify:")] == ["modify:test_ok"]
+        # Session.perform_collect() calls pytest_collection_finish inside its
+        # finally block even on the failing UsageError attempt, so only assert
+        # that the final finish event reflects the retried collection.
+        finish_events = [e for e in events if e.startswith("finish:")]
+        assert finish_events[-1] == "finish:test_ok"
+
 
 class TestFunctional:
     def test_fail_to_ok(self, pytester: pytest.Pytester) -> None:
