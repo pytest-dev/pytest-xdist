@@ -1,0 +1,1 @@
+Avoid an internal error in ``--dist each`` when a worker crashes on its last test and its replacement has no work to run.

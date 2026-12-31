@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import pathlib
+import os
 from pathlib import Path
 import shutil
-import tempfile
 import textwrap
 import unittest.mock
 
@@ -162,6 +161,28 @@ class TestRemoteControl:
         assert control.failures
         assert str(control.failures).find("test_new") != -1
 
+    def test_rerun_from_subdirectory(
+        self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pytester.makeini("[pytest]")
+        subdir = pytester.mkdir("sub")
+        monkeypatch.chdir(subdir)
+        (subdir / "test_example.py").write_text(
+            "import pytest\n"
+            "@pytest.mark.parametrize('n', [0, 1], ids=['retry//me', 'ok'])\n"
+            "def test_value(n):\n"
+            "    with open('calls', 'a') as calls:\n"
+            "        calls.write(str(n))\n"
+            "    assert n\n"
+        )
+        control = RemoteControl(pytester.parseconfig())
+        control.loop_once()
+        assert control.failures == ["sub/test_example.py::test_value[retry//me]"]
+
+        (subdir / "calls").write_text("")
+        control.loop_once()
+        assert (subdir / "calls").read_text() == "0"
+
     def test_failure_subdir_no_init(
         self, pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -193,8 +214,8 @@ class TestRemoteControl:
         # code when the subprocess interpreter is starting up. We just need to
         # install our module in the search path, which we can accomplish by
         # adding a temporary directory to PYTHONPATH.
-        tmpdir = tempfile.TemporaryDirectory()
-        with open(pathlib.Path(tmpdir.name) / "sitecustomize.py", "w") as custom:
+        site_dir = pytester.mkdir("site")
+        with (site_dir / "sitecustomize.py").open("w", encoding="utf-8") as custom:
             print(
                 textwrap.dedent(
                     """
@@ -205,7 +226,7 @@ class TestRemoteControl:
                 file=custom,
             )
 
-        monkeypatch.setenv("PYTHONPATH", tmpdir.name, prepend=":")
+        monkeypatch.setenv("PYTHONPATH", str(site_dir), prepend=os.pathsep)
 
         item = pytester.getitem(
             textwrap.dedent(

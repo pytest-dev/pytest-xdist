@@ -61,6 +61,11 @@ class DSession:
         self._max_worker_restart = get_default_max_worker_restart(self.config)
         # summary message to print at the end of the session
         self._summary_report: str | None = None
+        # ids of the collected tests, and of the tests that reported an outcome, used to
+        # list the tests left unrun once the maximum of crashed workers is reached
+        self._collected_ids: list[str] = []
+        self._reported_ids: set[str] = set()
+        self._max_worker_restart_reached = False
         self.terminal = config.pluginmanager.getplugin("terminalreporter")
         if self.terminal:
             self.trdist = TerminalDistReporter(config)
@@ -272,6 +277,7 @@ class DSession:
             else:
                 msg = f"maximum crashed workers reached: {self._max_worker_restart}"
             self._summary_report = msg
+            self._max_worker_restart_reached = True
             self.report_line("\n" + msg)
             self.triggershutdown()
         else:
@@ -284,6 +290,34 @@ class DSession:
     def pytest_terminal_summary(self, terminalreporter: Any) -> None:
         if self.config.option.verbose >= 0 and self._summary_report:
             terminalreporter.write_sep("=", f"xdist: {self._summary_report}")
+        if self._max_worker_restart_reached:
+            self._report_tests_not_run(terminalreporter)
+
+    def _report_tests_not_run(self, terminalreporter: Any) -> None:
+        """List the tests left unrun because no worker was left to run them."""
+        not_run = [
+            nodeid for nodeid in self._collected_ids if nodeid not in self._reported_ids
+        ]
+        if not not_run:
+            return
+        if hasattr(self.config, "get_verbosity"):
+            verbosity = self.config.get_verbosity(pytest.Config.VERBOSITY_TEST_CASES)
+        else:
+            verbosity = self.config.option.verbose
+        count = len(not_run)
+        tests, them = ("test was", "it") if count == 1 else ("tests were", "them")
+        summary = f"{count} {tests} not run because no worker was left to run {them}"
+        if verbosity < 0:
+            terminalreporter.write_line(summary)
+            return
+        terminalreporter.write_line(summary + ":")
+        shown = not_run if verbosity >= 2 else not_run[:8]
+        for nodeid in shown:
+            terminalreporter.write_line(f"  {nodeid}")
+        if len(shown) < count:
+            terminalreporter.write_line(
+                f"  ... and {count - len(shown)} more, use '-vv' to show all"
+            )
 
     def worker_collectionfinish(
         self,
@@ -302,6 +336,8 @@ class DSession:
         if self.shuttingdown:
             return
         self.config.hook.pytest_xdist_node_collection_finished(node=node, ids=ids)
+        if not self._collected_ids:
+            self._collected_ids = list(ids)
         # tell session which items were effectively collected otherwise
         # the controller node will finish the session with EXIT_NOTESTSCOLLECTED
         assert self._session is not None
@@ -347,6 +383,7 @@ class DSession:
     def worker_testreport(self, node: WorkerController, rep: pytest.TestReport) -> None:
         """Emitted when a node calls the pytest_runtest_logreport hook."""
         rep.node = node  # type: ignore[attr-defined]
+        self._reported_ids.add(rep.nodeid)
         self.config.hook.pytest_runtest_logreport(report=rep)
         self._handlefailures(rep)
 
@@ -470,6 +507,7 @@ class DSession:
             report=rep,
             sched=self.sched,
         )
+        self._reported_ids.add(nodeid)
         self.config.hook.pytest_runtest_logreport(report=rep)
 
 

@@ -86,6 +86,77 @@ def test_worker_usage_error_shuts_down_other_workers(
     assert other_worker.shutting_down
 
 
+@pytest.mark.parametrize(
+    ("args", "shown", "truncated"),
+    [
+        pytest.param(["-q"], 0, False, id="quiet"),
+        pytest.param([], 8, True, id="default"),
+        pytest.param(["-v"], 8, True, id="verbose"),
+        pytest.param(["-vv"], 18, False, id="very-verbose"),
+        pytest.param(
+            ["-q", "-o", "verbosity_test_cases=2"],
+            18,
+            False,
+            id="test-cases-verbose",
+            marks=pytest.mark.skipif(
+                not hasattr(pytest.Config, "get_verbosity"), reason="requires pytest 8"
+            ),
+        ),
+        pytest.param(
+            ["-vv", "-o", "verbosity_test_cases=-1"],
+            0,
+            False,
+            id="test-cases-quiet",
+            marks=pytest.mark.skipif(
+                not hasattr(pytest.Config, "get_verbosity"), reason="requires pytest 8"
+            ),
+        ),
+    ],
+)
+def test_unrun_summary_verbosity(
+    pytester: pytest.Pytester, args: list[str], shown: int, truncated: bool
+) -> None:
+    config = pytester.parseconfig(*args)
+    session = DSession(config)
+    session._summary_report = "worker restarting disabled"
+    session._max_worker_restart_reached = True
+    session._collected_ids = [f"test_example.py::test_{i:02d}" for i in range(20)]
+    session._reported_ids = set(session._collected_ids[:2])
+    output: list[str] = []
+    separators: list[str] = []
+    reporter = SimpleNamespace(
+        write_line=output.append,
+        write_sep=lambda separator, text: separators.append(text),
+    )
+
+    session.pytest_terminal_summary(reporter)
+
+    summary = "18 tests were not run because no worker was left to run them"
+    expected = [summary + (":" if shown else "")]
+    expected.extend(f"  {nodeid}" for nodeid in session._collected_ids[2 : 2 + shown])
+    if truncated:
+        expected.append("  ... and 10 more, use '-vv' to show all")
+    assert output == expected
+    assert separators == ([] if "-q" in args else ["xdist: worker restarting disabled"])
+
+
+@pytest.mark.parametrize("count", [8, 9])
+def test_unrun_summary_truncation_boundary(
+    pytester: pytest.Pytester, count: int
+) -> None:
+    session = DSession(pytester.parseconfig())
+    session._collected_ids = [f"test_example.py::test_{i}" for i in range(count)]
+    output: list[str] = []
+
+    session._report_tests_not_run(SimpleNamespace(write_line=output.append))
+
+    expected = [f"{count} tests were not run because no worker was left to run them:"]
+    expected.extend(f"  test_example.py::test_{i}" for i in range(8))
+    if count == 9:
+        expected.append("  ... and 1 more, use '-vv' to show all")
+    assert output == expected
+
+
 class TestEachScheduling:
     def test_schedule_load_simple(self, pytester: pytest.Pytester) -> None:
         config = pytester.parseconfig("--tx=2*popen")
@@ -126,6 +197,60 @@ class TestEachScheduling:
         assert crashitem
         assert sched.tests_finished
         assert not sched.nodes
+
+    def test_replacement_has_no_work_after_last_test_crashes(
+        self, pytester: pytest.Pytester
+    ) -> None:
+        config = pytester.parseconfig("--tx=2*popen")
+        sched = EachScheduling(config)
+        crashed, survivor, replacement = MockNode(), MockNode(), MockNode()
+        collection = ["a.py::test_first", "a.py::test_last"]
+        for node in (crashed, survivor):
+            sched.add_node(node)
+            sched.add_node_collection(node, collection)
+        sched.schedule()
+        sched.mark_test_complete(crashed, 0)
+        assert sched.remove_node(crashed) == "a.py::test_last"
+        assert not sched.tests_finished
+
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+
+        assert replacement.sent == []
+        assert replacement.shutting_down
+        assert survivor.sent == ["ALL"]
+        assert sched.remove_node(replacement) is None
+        sched.mark_test_complete(survivor, 0)
+        sched.mark_test_complete(survivor, 1)
+        assert sched.tests_finished
+
+    def test_replacement_can_be_replaced_again(self, pytester: pytest.Pytester) -> None:
+        config = pytester.parseconfig("--tx=popen")
+        sched = EachScheduling(config)
+        initial, replacement, final = MockNode(), MockNode(), MockNode()
+        collection = ["a.py::test_a", "a.py::test_b", "a.py::test_c", "a.py::test_d"]
+        for node in (initial, replacement, final):
+            node.gateway.spec = execnet.XSpec("popen")
+
+        sched.add_node(initial)
+        sched.add_node_collection(initial, collection)
+        sched.schedule()
+        assert sched.remove_node(initial) == collection[0]
+
+        sched.add_node(replacement)
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+        assert replacement.sent == [1, 2, 3]
+        sched.mark_test_complete(replacement, 1)
+        assert sched.remove_node(replacement) == collection[2]
+
+        sched.add_node(final)
+        sched.add_node_collection(final, collection)
+        sched.schedule()
+        assert final.sent == [3]
+        sched.mark_test_complete(final, 3)
+        assert sched.tests_finished
 
 
 class TestLoadScheduling:
@@ -495,6 +620,111 @@ class TestWorkStealingScheduling:
         assert "Different tests were collected between" in rep.longrepr
 
 
+SchedType = type[LoadScheduling | WorkStealingScheduling]
+
+
+@pytest.mark.parametrize("scheduler", [LoadScheduling, WorkStealingScheduling])
+class TestReplacementScheduling:
+    def _setup(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> tuple[LoadScheduling | WorkStealingScheduling, MockNode, MockNode, list[str]]:
+        sched = scheduler(pytester.parseconfig("--tx=2*popen"))
+        node1, node2 = MockNode(), MockNode()
+        collection = [f"a.py::test_{i}" for i in range(10)]
+        for node in (node1, node2):
+            sched.add_node(node)
+            sched.add_node_collection(node, collection)
+        sched.schedule()
+        return sched, node1, node2, collection
+
+    def test_replacement_not_scheduled_before_collection(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        sched, node1, node2, collection = self._setup(pytester, scheduler)
+        sched.remove_node(node1)
+        replacement = MockNode()
+        sched.add_node(replacement)
+        sched.schedule()
+        assert not replacement.sent and not node2.stolen
+        assert not replacement.shutting_down
+        sched.add_node_collection(replacement, collection)
+        sched.schedule()
+        assert replacement.sent
+
+    def test_replacement_collecting_during_initial_schedule(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        sched = scheduler(pytester.parseconfig("--tx=2*popen"))
+        n1, n2, n3 = MockNode(), MockNode(), MockNode()
+        col = [f"a.py::test_{i}" for i in range(10)]
+        sched.add_node(n1)
+        sched.add_node(n2)
+        sched.add_node_collection(n1, col)
+        sched.remove_node(n1)
+        sched.add_node(n3)
+        sched.add_node_collection(n2, col)
+        sched.schedule()
+        assert n2.sent and not n3.sent and not n2.stolen
+        sched.add_node_collection(n3, col)
+        sched.schedule()
+        assert n3.sent or n2.stolen
+
+    def test_replacement_with_different_collection_is_shut_down(
+        self, pytester: pytest.Pytester, scheduler: SchedType
+    ) -> None:
+        reports: list[pytest.CollectReport] = []
+
+        class CollectHook:
+            def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+                reports.append(report)
+
+        sched, node1, _node2, col = self._setup(pytester, scheduler)
+        sched.config.pluginmanager.register(CollectHook(), "collect_hook")
+        sched.remove_node(node1)
+        rep = MockNode()
+        sched.add_node(rep)
+        sched.add_node_collection(rep, col[:1])
+        sched.schedule()
+        assert rep.shutting_down and not rep.sent and len(reports) == 1
+        assert "Different tests were collected between" in str(reports[0].longrepr)
+
+
+@pytest.mark.parametrize("dist", ["load", "worksteal"])
+def test_replacement_with_shorter_collection_no_indexerror(
+    pytester: pytest.Pytester, dist: str
+) -> None:
+    pytester.makeconftest(
+        """
+        from pathlib import Path
+        def pytest_collection_modifyitems(config, items):
+            if getattr(config, "workerinput", {}).get("workerid", "gw0") not in ("gw0", "gw1"):
+                items[:] = items[:1]
+        def pytest_xdist_node_collection_finished(node, ids):
+            if node.gateway.id not in ("gw0", "gw1"):
+                Path("replacement_done").write_text("1")
+        """
+    )
+    pytester.makepyfile(
+        """
+        import os, time
+        from pathlib import Path
+        def _wait():
+            done, end = Path("replacement_done"), time.monotonic() + 30
+            while not done.exists() and time.monotonic() < end:
+                time.sleep(0.02)
+            assert done.exists(), "replacement worker did not finish collection"
+        def test_0_crash():
+            if not Path("crashed").exists():
+                Path("crashed").write_text("1")
+                os._exit(1)
+        test_1 = test_2 = test_3 = test_4 = test_5 = _wait
+        """
+    )
+    res = pytester.runpytest("-n2", f"--dist={dist}")
+    assert "INTERNALERROR" not in (out := res.stdout.str()) and "IndexError" not in out
+    res.stdout.fnmatch_lines(["*Different tests were collected between*"])
+
+
 class TestLoadScopeScheduling:
     def test_replacement_nodes_collecting_one_at_a_time(
         self, pytester: pytest.Pytester
@@ -575,6 +805,84 @@ class TestLoadScopeScheduling:
         assert len(reports) == 1
         assert isinstance(reports[0].longrepr, str)
         assert "Different tests were collected between" in reports[0].longrepr
+
+
+class TestLoadGroupScheduling:
+    def test_unmarked_nodeids_are_not_parsed(self, pytester: pytest.Pytester) -> None:
+        sched = LoadGroupScheduling(pytester.parseconfig("--tx=2*popen"))
+        first, second = MockNode(), MockNode()
+        ids = ["a.py::test_one@db", "a.py::test_two@db"]
+        sched.add_node(first)
+        sched.add_node(second)
+        sched.add_node_collection(first, ids)
+        sched.add_node_collection(second, ids, [None, None])
+        sched.schedule()
+        assert first.sent == [0]
+        assert second.sent == [1]
+
+    @pytest.mark.parametrize("replacement", [False, True])
+    @pytest.mark.parametrize(
+        ("nodeid", "group"),
+        [
+            ("a.py::test@db", "other"),
+            # Both pairs used to be encoded as "a.py::test@db@slow".
+            ("a.py::test", "db@slow"),
+        ],
+    )
+    def test_group_mismatch(
+        self, pytester: pytest.Pytester, replacement: bool, nodeid: str, group: str
+    ) -> None:
+        reports: list[pytest.CollectReport] = []
+
+        class CollectHook:
+            def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+                reports.append(report)
+
+        config = pytester.parseconfig("--tx=popen" if replacement else "--tx=2*popen")
+        config.pluginmanager.register(CollectHook())
+        sched = LoadGroupScheduling(config)
+        first, second = MockNode(), MockNode()
+        sched.add_node(first)
+        sched.add_node_collection(first, ["a.py::test@db"], ["slow"])
+        if replacement:
+            sched.schedule()
+            sched.remove_node(first)
+
+        sched.add_node(second)
+        sched.add_node_collection(second, [nodeid], [group])
+        sched.schedule()
+
+        assert not second.sent
+        assert len(reports) == 1
+        assert reports[0].failed
+        assert isinstance(reports[0].longrepr, str)
+        assert "-('a.py::test@db', 'slow')" in reports[0].longrepr
+        assert f"+{(nodeid, group)!r}" in reports[0].longrepr
+        if replacement:
+            assert second.shutting_down
+            assert second not in sched.registered_collections
+        else:
+            assert not first.sent
+
+    def test_replacement_preserves_nodeids(self, pytester: pytest.Pytester) -> None:
+        sched = LoadGroupScheduling(pytester.parseconfig("--tx=popen"))
+        first, second = MockNode(), MockNode()
+        ids = ["a.py::test_one", "a.py::test_two"]
+        groups = ["db@slow", "db@slow"]
+        sched.add_node(first)
+        sched.add_node_collection(first, ids, groups)
+        sched.schedule()
+        assert first.sent == [0, 1]
+        sched.mark_test_complete(first, 0)
+        assert sched.remove_node(first) == ids[1]
+
+        sched.add_node(second)
+        sched.add_node_collection(second, ids, groups)
+        sched.schedule()
+        assert second.sent == [1]
+        assert sched.has_pending
+        sched.mark_test_complete(second, 1)
+        assert not sched.has_pending
 
 
 @pytest.mark.parametrize(
