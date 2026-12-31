@@ -66,7 +66,8 @@ class DSession:
         self._collected_ids: list[str] = []
         self._reported_ids: set[str] = set()
         self._max_worker_restart_reached = False
-        self._initial_verbose: int = config.option.verbose
+        # The option is missing when the terminal plugin is disabled.
+        self._initial_verbose: int = getattr(config.option, "verbose", 0)
         self.terminal = config.pluginmanager.getplugin("terminalreporter")
         if self.terminal:
             self.trdist = TerminalDistReporter(config)
@@ -144,7 +145,8 @@ class DSession:
         # is enabled to avoid messy live-log output, but xdist does not stream
         # live logs from workers to the controller. Restore the original
         # verbosity so default dot progress output is preserved without -v.
-        self.config.option.verbose = self._initial_verbose
+        if self.terminal:
+            self.config.option.verbose = self._initial_verbose
         self.sched = self.config.hook.pytest_xdist_make_scheduler(
             config=self.config, log=self.log
         )

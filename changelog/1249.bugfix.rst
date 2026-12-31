@@ -1,0 +1,1 @@
+Keep the default progress output when ``log_cli`` is enabled and ``-v`` is not given.
