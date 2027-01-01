@@ -46,6 +46,17 @@ def monkeypatch_3_cpus(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "cpu_count", lambda: 3)
 
 
+@pytest.mark.parametrize("value", ["oops", "1.5"])
+def test_invalid_max_worker_restart_is_usage_error(
+    pytester: pytest.Pytester, value: str
+) -> None:
+    result = pytester.runpytest("-n1", f"--max-worker-restart={value}")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "--max-worker-restart" in result.stderr.str()
+    assert "INTERNALERROR" not in result.stderr.str()
+    assert "INTERNALERROR" not in result.stdout.str()
+
+
 def test_dist_incompatibility_messages(pytester: pytest.Pytester) -> None:
     result = pytester.runpytest("--pdb", "--looponfail")
     assert result.ret != 0

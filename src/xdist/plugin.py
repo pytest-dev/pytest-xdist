@@ -197,6 +197,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     group.addoption(
         "--max-worker-restart",
         action="store",
+        type=int,
         default=None,
         dest="maxworkerrestart",
         help="Maximum number of workers that can be restarted "
