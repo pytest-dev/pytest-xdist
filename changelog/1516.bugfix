@@ -1,0 +1,1 @@
+Report a usage error when ``--max-worker-restart`` is given a non-integer value.
