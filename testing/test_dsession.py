@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Generator
 from collections.abc import Sequence
 from io import StringIO
+import json
 from types import SimpleNamespace
 from typing import Any
 from typing import cast
@@ -1021,6 +1023,49 @@ class TestDistReporter:
         # ])
         dsession.pytest_xdist_rsyncstart(source="hello", gateways=[gw1, gw2])  # type: ignore[attr-defined]
         linecomp.assert_contains_lines(["[X1,X2] rsyncing: hello"])
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("assert False, 'example_failure'", "example_failure"),
+        ("import os\n    os._exit(1)", "crashed"),
+    ],
+    ids=["failure", "crash"],
+)
+def test_serialize_worker_report(
+    pytester: pytest.Pytester, body: str, message: str
+) -> None:
+    encoded: list[str] = []
+
+    class Reporter:
+        @pytest.hookimpl(wrapper=True)
+        def pytest_report_to_serializable(
+            self,
+        ) -> Generator[None, dict[str, Any] | None, dict[str, Any] | None]:
+            data = yield
+            encoded.append(json.dumps(data))
+            return data
+
+    pytester.makepyfile(f"def test_example():\n    {body}")
+    result = pytester.inline_run(
+        "--dist=load",
+        "--tx=popen//id=example//env:XDIST_EXAMPLE=sample_colour",
+        "--max-worker-restart=0",
+        plugins=[Reporter()],
+    )
+    report = result.matchreport()
+    worker = report.node
+    config: pytest.Config = worker.config
+    data = config.hook.pytest_report_to_serializable(config=config, report=report)
+    assert data is not None and "node" not in data
+    assert report.node is worker
+    assert "sample_colour" not in encoded[-1]
+    restored = config.hook.pytest_report_from_serializable(
+        config=config, data=json.loads(encoded[-1])
+    )
+    assert restored is not None and restored.worker_id == "example"
+    assert message in restored.longreprtext
 
 
 def test_report_collection_diff_equal() -> None:
