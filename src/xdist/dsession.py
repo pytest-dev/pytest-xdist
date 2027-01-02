@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Generator
 from collections.abc import Sequence
 from enum import auto
 from enum import Enum
@@ -115,6 +116,18 @@ class DSession:
     def pytest_collection(self) -> bool:
         # prohibit collection of test items in controller process
         return True
+
+    @pytest.hookimpl(wrapper=True, trylast=True)
+    def pytest_report_to_serializable(
+        self,
+    ) -> Generator[None, dict[str, Any] | None, dict[str, Any] | None]:
+        data = yield
+        if isinstance(data, dict) and isinstance(data.get("node"), WorkerController):
+            # Pytest expects a live worker whenever a restored report has a node.
+            data = data.copy()
+            worker = data.pop("node")
+            data.setdefault("worker_id", worker.gateway.id)
+        return data
 
     @pytest.hookimpl(trylast=True)
     def pytest_xdist_make_scheduler(

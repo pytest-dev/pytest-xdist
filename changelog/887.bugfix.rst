@@ -1,0 +1,1 @@
+Keep the worker ID in ``worker_id`` and omit the live worker object when serializing test reports on the controller with ``pytest_report_to_serializable``.
